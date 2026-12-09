@@ -8,7 +8,7 @@
  */
 
 import { createMigrationGraph, integerStrategy } from '@migrex/core'
-import { fromZod } from '@migrex/zod'
+import { fromZod } from './zod-schema.js'
 import { z } from 'zod'
 import { keyProviderSchema, semverSchema } from '../shared-schemas.js'
 
@@ -69,7 +69,7 @@ const operationalSchemaV1 = z
   .object({
     version: versionSchema(1),
     minVersion: semverSchema.optional(),
-    settings: operationalSettingsSchemaV1.default({}),
+    settings: operationalSettingsSchemaV1.prefault({}),
     // Suites are OPERATIONAL data, not a global precondition. An empty (or
     // omitted) `suites` map is a valid operational config: gate-only "Direct
     // Sealing" and read-only flows (listGates/fingerprint/verifyOne/verifyAll/

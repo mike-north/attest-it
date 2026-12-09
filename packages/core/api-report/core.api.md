@@ -515,9 +515,9 @@ export interface LocalConfig {
 
 // @public
 export class LocalConfigValidationError extends Error {
-    constructor(message: string, issues: z.ZodIssue[]);
+    constructor(message: string, issues: z.core.$ZodIssue[]);
     // (undocumented)
-    readonly issues: z.ZodIssue[];
+    readonly issues: z.core.$ZodIssue[];
 }
 
 // @public
@@ -555,9 +555,9 @@ export type OperationalConfig = z.infer<typeof operationalSchema>;
 
 // @public
 export const operationalSchema: z.ZodObject<{
-    groups: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodArray<z.ZodString, "many">>>;
+    groups: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodArray<z.ZodString>>>;
     minVersion: z.ZodOptional<z.ZodString>;
-    settings: z.ZodDefault<z.ZodObject<{
+    settings: z.ZodPrefault<z.ZodObject<{
         defaultCommand: z.ZodOptional<z.ZodString>;
         keyProvider: z.ZodOptional<z.ZodObject<{
             options: z.ZodOptional<z.ZodObject<{
@@ -565,141 +565,30 @@ export const operationalSchema: z.ZodObject<{
                 itemName: z.ZodOptional<z.ZodString>;
                 privateKeyPath: z.ZodOptional<z.ZodString>;
                 vault: z.ZodOptional<z.ZodString>;
-            }, "passthrough", z.ZodTypeAny, z.objectOutputType<{
-                account: z.ZodOptional<z.ZodString>;
-                itemName: z.ZodOptional<z.ZodString>;
-                privateKeyPath: z.ZodOptional<z.ZodString>;
-                vault: z.ZodOptional<z.ZodString>;
-            }, z.ZodTypeAny, "passthrough">, z.objectInputType<{
-                account: z.ZodOptional<z.ZodString>;
-                itemName: z.ZodOptional<z.ZodString>;
-                privateKeyPath: z.ZodOptional<z.ZodString>;
-                vault: z.ZodOptional<z.ZodString>;
-            }, z.ZodTypeAny, "passthrough">>>;
-            type: z.ZodUnion<[z.ZodEnum<["filesystem", "1password"]>, z.ZodString]>;
-        }, "strict", z.ZodTypeAny, {
-            options?: undefined | z.objectOutputType<{
-                account: z.ZodOptional<z.ZodString>;
-                itemName: z.ZodOptional<z.ZodString>;
-                privateKeyPath: z.ZodOptional<z.ZodString>;
-                vault: z.ZodOptional<z.ZodString>;
-            }, z.ZodTypeAny, "passthrough">;
-            type: string;
-        }, {
-            options?: undefined | z.objectInputType<{
-                account: z.ZodOptional<z.ZodString>;
-                itemName: z.ZodOptional<z.ZodString>;
-                privateKeyPath: z.ZodOptional<z.ZodString>;
-                vault: z.ZodOptional<z.ZodString>;
-            }, z.ZodTypeAny, "passthrough">;
-            type: string;
-        }>>;
-    }, "strict", z.ZodTypeAny, {
-        defaultCommand?: string | undefined;
-        keyProvider?: {
-            options?: undefined | z.objectOutputType<{
-                account: z.ZodOptional<z.ZodString>;
-                itemName: z.ZodOptional<z.ZodString>;
-                privateKeyPath: z.ZodOptional<z.ZodString>;
-                vault: z.ZodOptional<z.ZodString>;
-            }, z.ZodTypeAny, "passthrough">;
-            type: string;
-        } | undefined;
-    }, {
-        defaultCommand?: string | undefined;
-        keyProvider?: {
-            options?: undefined | z.objectInputType<{
-                account: z.ZodOptional<z.ZodString>;
-                itemName: z.ZodOptional<z.ZodString>;
-                privateKeyPath: z.ZodOptional<z.ZodString>;
-                vault: z.ZodOptional<z.ZodString>;
-            }, z.ZodTypeAny, "passthrough">;
-            type: string;
-        } | undefined;
-    }>>;
+            }, z.core.$loose>>;
+            type: z.ZodUnion<[z.ZodEnum<{
+                "1password": "1password";
+                filesystem: "filesystem";
+            }>, z.ZodString]>;
+        }, z.core.$strict>>;
+    }, z.core.$strict>>;
     suites: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodObject<{
         command: z.ZodOptional<z.ZodString>;
-        depends_on: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+        depends_on: z.ZodOptional<z.ZodArray<z.ZodString>>;
         description: z.ZodOptional<z.ZodString>;
         gate: z.ZodString;
         interactive: z.ZodOptional<z.ZodBoolean>;
-        invalidates: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
+        invalidates: z.ZodOptional<z.ZodArray<z.ZodString>>;
         timeout: z.ZodOptional<z.ZodString>;
-    }, "strict", z.ZodTypeAny, {
-        command?: string | undefined;
-        depends_on?: string[] | undefined;
-        description?: string | undefined;
-        gate: string;
-        interactive?: boolean | undefined;
-        invalidates?: string[] | undefined;
-        timeout?: string | undefined;
-    }, {
-        command?: string | undefined;
-        depends_on?: string[] | undefined;
-        description?: string | undefined;
-        gate: string;
-        interactive?: boolean | undefined;
-        invalidates?: string[] | undefined;
-        timeout?: string | undefined;
-    }>>>;
-    version: z.ZodEffects<z.ZodUnion<[z.ZodLiteral<1>, z.ZodLiteral<string>]>, 1, 1 | string>;
-}, "strict", z.ZodTypeAny, {
-    groups?: Record<string, string[]> | undefined;
-    minVersion?: string | undefined;
-    settings: {
-        defaultCommand?: string | undefined;
-        keyProvider?: {
-            options?: undefined | z.objectOutputType<{
-                account: z.ZodOptional<z.ZodString>;
-                itemName: z.ZodOptional<z.ZodString>;
-                privateKeyPath: z.ZodOptional<z.ZodString>;
-                vault: z.ZodOptional<z.ZodString>;
-            }, z.ZodTypeAny, "passthrough">;
-            type: string;
-        } | undefined;
-    };
-    suites: Record<string, {
-        command?: string | undefined;
-        depends_on?: string[] | undefined;
-        description?: string | undefined;
-        gate: string;
-        interactive?: boolean | undefined;
-        invalidates?: string[] | undefined;
-        timeout?: string | undefined;
-    }>;
-    version: 1;
-}, {
-    groups?: Record<string, string[]> | undefined;
-    minVersion?: string | undefined;
-    settings?: {
-        defaultCommand?: string | undefined;
-        keyProvider?: {
-            options?: undefined | z.objectInputType<{
-                account: z.ZodOptional<z.ZodString>;
-                itemName: z.ZodOptional<z.ZodString>;
-                privateKeyPath: z.ZodOptional<z.ZodString>;
-                vault: z.ZodOptional<z.ZodString>;
-            }, z.ZodTypeAny, "passthrough">;
-            type: string;
-        } | undefined;
-    } | undefined;
-    suites?: Record<string, {
-        command?: string | undefined;
-        depends_on?: string[] | undefined;
-        description?: string | undefined;
-        gate: string;
-        interactive?: boolean | undefined;
-        invalidates?: string[] | undefined;
-        timeout?: string | undefined;
-    }> | undefined;
-    version: 1 | string;
-}>;
+    }, z.core.$strict>>>;
+    version: z.ZodPipe<z.ZodUnion<readonly [z.ZodLiteral<1>, z.ZodLiteral<string>]>, z.ZodTransform<1, 1 | string>>;
+}, z.core.$strict>;
 
 // @public
 export class OperationalValidationError extends Error {
-    constructor(message: string, issues: z.ZodIssue[]);
+    constructor(message: string, issues: z.core.$ZodIssue[]);
     // (undocumented)
-    readonly issues: z.ZodIssue[];
+    readonly issues: z.core.$ZodIssue[];
 }
 
 // @public
@@ -722,158 +611,41 @@ export type PolicyConfig = z.infer<typeof policySchema>;
 
 // @public
 export const policySchema: z.ZodObject<{
-    gates: z.ZodOptional<z.ZodRecord<z.ZodEffects<z.ZodString, string, string>, z.ZodObject<{
-        authorizedSigners: z.ZodArray<z.ZodString, "many">;
+    gates: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodObject<{
+        authorizedSigners: z.ZodArray<z.ZodString>;
         description: z.ZodString;
         fingerprint: z.ZodObject<{
-            exclude: z.ZodOptional<z.ZodArray<z.ZodString, "many">>;
-            paths: z.ZodArray<z.ZodString, "many">;
-        }, "strict", z.ZodTypeAny, {
-            exclude?: string[] | undefined;
-            paths: string[];
-        }, {
-            exclude?: string[] | undefined;
-            paths: string[];
-        }>;
-        kind: z.ZodOptional<z.ZodEnum<["single", "pattern"]>>;
-        maxAge: z.ZodOptional<z.ZodEffects<z.ZodString, string, string>>;
+            exclude: z.ZodOptional<z.ZodArray<z.ZodString>>;
+            paths: z.ZodArray<z.ZodString>;
+        }, z.core.$strict>;
+        kind: z.ZodOptional<z.ZodEnum<{
+            pattern: "pattern";
+            single: "single";
+        }>>;
+        maxAge: z.ZodOptional<z.ZodString>;
         name: z.ZodString;
-    }, "strict", z.ZodTypeAny, {
-        authorizedSigners: string[];
-        description: string;
-        fingerprint: {
-            exclude?: string[] | undefined;
-            paths: string[];
-        };
-        kind?: "pattern" | "single" | undefined;
-        maxAge?: string | undefined;
-        name: string;
-    }, {
-        authorizedSigners: string[];
-        description: string;
-        fingerprint: {
-            exclude?: string[] | undefined;
-            paths: string[];
-        };
-        kind?: "pattern" | "single" | undefined;
-        maxAge?: string | undefined;
-        name: string;
-    }>>>;
+    }, z.core.$strict>>>;
     minVersion: z.ZodOptional<z.ZodString>;
     rootGate: z.ZodOptional<z.ZodObject<{
-        authorizedSigners: z.ZodArray<z.ZodString, "many">;
+        authorizedSigners: z.ZodArray<z.ZodString>;
         description: z.ZodOptional<z.ZodString>;
-        maxAge: z.ZodDefault<z.ZodEffects<z.ZodString, string, string>>;
-    }, "strict", z.ZodTypeAny, {
-        authorizedSigners: string[];
-        description?: string | undefined;
-        maxAge: string;
-    }, {
-        authorizedSigners: string[];
-        description?: string | undefined;
-        maxAge?: string | undefined;
-    }>>;
-    settings: z.ZodDefault<z.ZodObject<{
+        maxAge: z.ZodDefault<z.ZodString>;
+    }, z.core.$strict>>;
+    settings: z.ZodPrefault<z.ZodObject<{
         attestationsPath: z.ZodDefault<z.ZodString>;
         maxAgeDays: z.ZodDefault<z.ZodNumber>;
         publicKeyPath: z.ZodDefault<z.ZodString>;
         sealsPath: z.ZodDefault<z.ZodString>;
-    }, "strict", z.ZodTypeAny, {
-        attestationsPath: string;
-        maxAgeDays: number;
-        publicKeyPath: string;
-        sealsPath: string;
-    }, {
-        attestationsPath?: string | undefined;
-        maxAgeDays?: number | undefined;
-        publicKeyPath?: string | undefined;
-        sealsPath?: string | undefined;
-    }>>;
+    }, z.core.$strict>>;
     team: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodObject<{
-        email: z.ZodOptional<z.ZodString>;
+        email: z.ZodOptional<z.ZodEmail>;
         github: z.ZodOptional<z.ZodString>;
         name: z.ZodString;
         publicKey: z.ZodString;
         publicKeyAlgorithm: z.ZodOptional<z.ZodLiteral<"ed25519">>;
-    }, "strict", z.ZodTypeAny, {
-        email?: string | undefined;
-        github?: string | undefined;
-        name: string;
-        publicKey: string;
-        publicKeyAlgorithm?: "ed25519" | undefined;
-    }, {
-        email?: string | undefined;
-        github?: string | undefined;
-        name: string;
-        publicKey: string;
-        publicKeyAlgorithm?: "ed25519" | undefined;
-    }>>>;
-    version: z.ZodEffects<z.ZodUnion<[z.ZodLiteral<1>, z.ZodLiteral<string>]>, 1, 1 | string>;
-}, "strict", z.ZodTypeAny, {
-    gates?: Record<string, {
-        authorizedSigners: string[];
-        description: string;
-        fingerprint: {
-            exclude?: string[] | undefined;
-            paths: string[];
-        };
-        kind?: "pattern" | "single" | undefined;
-        maxAge?: string | undefined;
-        name: string;
-    }> | undefined;
-    minVersion?: string | undefined;
-    rootGate?: {
-        authorizedSigners: string[];
-        description?: string | undefined;
-        maxAge: string;
-    } | undefined;
-    settings: {
-        attestationsPath: string;
-        maxAgeDays: number;
-        publicKeyPath: string;
-        sealsPath: string;
-    };
-    team?: Record<string, {
-        email?: string | undefined;
-        github?: string | undefined;
-        name: string;
-        publicKey: string;
-        publicKeyAlgorithm?: "ed25519" | undefined;
-    }> | undefined;
-    version: 1;
-}, {
-    gates?: Record<string, {
-        authorizedSigners: string[];
-        description: string;
-        fingerprint: {
-            exclude?: string[] | undefined;
-            paths: string[];
-        };
-        kind?: "pattern" | "single" | undefined;
-        maxAge?: string | undefined;
-        name: string;
-    }> | undefined;
-    minVersion?: string | undefined;
-    rootGate?: {
-        authorizedSigners: string[];
-        description?: string | undefined;
-        maxAge?: string | undefined;
-    } | undefined;
-    settings?: {
-        attestationsPath?: string | undefined;
-        maxAgeDays?: number | undefined;
-        publicKeyPath?: string | undefined;
-        sealsPath?: string | undefined;
-    } | undefined;
-    team?: Record<string, {
-        email?: string | undefined;
-        github?: string | undefined;
-        name: string;
-        publicKey: string;
-        publicKeyAlgorithm?: "ed25519" | undefined;
-    }> | undefined;
-    version: 1 | string;
-}>;
+    }, z.core.$strict>>>;
+    version: z.ZodPipe<z.ZodUnion<readonly [z.ZodLiteral<1>, z.ZodLiteral<string>]>, z.ZodTransform<1, 1 | string>>;
+}, z.core.$strict>;
 
 // @public
 export interface PolicySource {
@@ -885,9 +657,9 @@ export interface PolicySource {
 
 // @public
 export class PolicyValidationError extends Error {
-    constructor(message: string, issues: z.ZodIssue[]);
+    constructor(message: string, issues: z.core.$ZodIssue[]);
     // (undocumented)
-    readonly issues: z.ZodIssue[];
+    readonly issues: z.core.$ZodIssue[];
 }
 
 // @public
@@ -1119,9 +891,9 @@ export class UnifiedConfigError extends Error {
 
 // @public
 export class UnifiedMigrationError extends Error {
-    constructor(message: string, issues?: z.ZodIssue[]);
+    constructor(message: string, issues?: z.core.$ZodIssue[]);
     // (undocumented)
-    readonly issues: z.ZodIssue[];
+    readonly issues: z.core.$ZodIssue[];
 }
 
 // @public

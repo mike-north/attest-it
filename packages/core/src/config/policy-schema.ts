@@ -57,7 +57,7 @@ export type PolicyConfig = z.infer<typeof policySchema>
 export class PolicyValidationError extends Error {
   constructor(
     message: string,
-    public readonly issues: z.ZodIssue[],
+    public readonly issues: z.core.$ZodIssue[],
   ) {
     super(message)
     this.name = 'PolicyValidationError'

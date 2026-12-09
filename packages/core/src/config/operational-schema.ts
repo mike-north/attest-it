@@ -51,7 +51,7 @@ export type OperationalConfig = z.infer<typeof operationalSchema>
 export class OperationalValidationError extends Error {
   constructor(
     message: string,
-    public readonly issues: z.ZodIssue[],
+    public readonly issues: z.core.$ZodIssue[],
   ) {
     super(message)
     this.name = 'OperationalValidationError'

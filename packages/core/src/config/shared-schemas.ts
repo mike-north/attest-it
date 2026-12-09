@@ -44,7 +44,7 @@ export const semverSchema = z
 export const teamMemberSchema = z
   .object({
     name: z.string().min(1, 'Team member name cannot be empty'),
-    email: z.string().email().optional(),
+    email: z.email().optional(),
     github: z.string().min(1).optional(),
     publicKey: z.string().min(1, 'Public key is required'),
     publicKeyAlgorithm: z.literal('ed25519').optional(),
@@ -119,7 +119,7 @@ export const keyProviderOptionsSchema = z
     vault: z.string().optional(),
     itemName: z.string().optional(),
   })
-  .passthrough()
+  .loose()
 
 /**
  * Zod schema for key provider configuration.

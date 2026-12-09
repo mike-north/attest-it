@@ -74,7 +74,7 @@ export function getAttestItHomeDir(): string | null {
 export class LocalConfigValidationError extends Error {
   constructor(
     message: string,
-    public readonly issues: z.ZodIssue[],
+    public readonly issues: z.core.$ZodIssue[],
   ) {
     super(message)
     this.name = 'LocalConfigValidationError'

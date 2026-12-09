@@ -18,6 +18,11 @@
     "sourceMap": true,
     "esModuleInterop": false,
     "allowSyntheticDefaultImports": false,
-    "resolveJsonModule": true
+    "resolveJsonModule": true,
+    // zod 4 publishes CommonJS-flavoured declarations (.d.cts) for every
+    // import, and its locale files use `export default`, which fails the
+    // library check under allowSyntheticDefaultImports: false. Our own
+    // sources stay fully checked.
+    "skipLibCheck": true
   }
 }

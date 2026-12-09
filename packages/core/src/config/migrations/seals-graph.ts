@@ -20,7 +20,7 @@
  */
 
 import { createMigrationGraph, integerStrategy } from '@migrex/core'
-import { fromZod } from '@migrex/zod'
+import { fromZod } from './zod-schema.js'
 import { z } from 'zod'
 
 /**
@@ -49,7 +49,7 @@ const sealSchemaV1 = z.object({
   fingerprint: z
     .string()
     .regex(/^sha256:[a-f0-9]+$/i, 'Invalid fingerprint format (expected sha256:<hex>)'),
-  timestamp: z.string().datetime({ message: 'Invalid ISO 8601 timestamp' }),
+  timestamp: z.iso.datetime({ message: 'Invalid ISO 8601 timestamp' }),
   sealedBy: z.string().min(1, 'Signer slug cannot be empty'),
   signature: z.string().min(1, 'Signature cannot be empty'),
 })
