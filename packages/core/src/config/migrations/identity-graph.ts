@@ -9,7 +9,7 @@
  */
 
 import { createMigrationGraph, integerStrategy } from '@migrex/core'
-import { fromZod } from '@migrex/zod'
+import { fromZod } from './zod-schema.js'
 import { z } from 'zod'
 
 /**

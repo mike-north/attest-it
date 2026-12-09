@@ -11,7 +11,7 @@
 import { writeFileSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { zodToJsonSchema } from 'zod-to-json-schema'
+import { z } from 'zod'
 import { policySchema } from '../src/config/policy-schema.js'
 import { operationalSchema } from '../src/config/operational-schema.js'
 import { localConfigSchemaV1, sealsFileSchemaV1 } from '../src/config/migrations/index.js'
@@ -27,14 +27,18 @@ mkdirSync(schemasDir, { recursive: true })
  */
 function generateSchema(
   name: string,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  zodSchema: any,
+  zodSchema: z.ZodType,
   title: string,
   description: string,
 ): void {
-  const jsonSchema = zodToJsonSchema(zodSchema, {
-    name,
-    $refStrategy: 'none', // Inline all definitions for better readability
+  // Describe the accepted input (before transforms and defaults), the way
+  // the YAML files a user writes are validated. `reused: 'inline'` keeps every
+  // definition inline for readability.
+  const { $schema: _draft, ...jsonSchema } = z.toJSONSchema(zodSchema, {
+    target: 'draft-7',
+    io: 'input',
+    reused: 'inline',
+    unrepresentable: 'any',
   })
 
   // Add metadata

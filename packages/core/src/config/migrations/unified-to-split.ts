@@ -59,7 +59,7 @@ const unifiedSettingsSchema = z
     defaultCommand: z.string().optional(),
     keyProvider: keyProviderSchema.optional(),
   })
-  .passthrough()
+  .loose()
 
 /**
  * Zod schema for the retired unified configuration file.
@@ -70,7 +70,7 @@ const unifiedConfigSchema = z
   .object({
     version: z.literal(1),
     minVersion: semverSchema.optional(),
-    settings: unifiedSettingsSchema.default({}),
+    settings: unifiedSettingsSchema.prefault({}),
     team: z.record(z.string(), teamMemberSchema).optional(),
     gates: z.record(z.string(), gateSchema).optional(),
     // An empty (or omitted) `suites` map is valid: suites are operational data,
@@ -99,7 +99,7 @@ export interface SplitConfigResult {
 export class UnifiedMigrationError extends Error {
   constructor(
     message: string,
-    public readonly issues: z.ZodIssue[] = [],
+    public readonly issues: z.core.$ZodIssue[] = [],
   ) {
     super(message)
     this.name = 'UnifiedMigrationError'
