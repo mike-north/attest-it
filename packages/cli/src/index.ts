@@ -1,3 +1,11 @@
+/**
+ * @attest-it/cli
+ *
+ * Command-line interface for the attest-it human-gated test attestation
+ * system. The `attest-it` umbrella package runs this CLI through {@link run}.
+ * @packageDocumentation
+ */
+
 import { Command } from 'commander'
 import { initCommand } from './commands/init.js'
 import { statusCommand } from './commands/status.js'
@@ -14,6 +22,16 @@ import { setAttestItHomeDir } from '@attest-it/core'
 import { getPackageVersion } from './utils/version.js'
 import { ExitCode } from './utils/exit-codes.js'
 
+/**
+ * The `attest-it` root command, with every subcommand and global option
+ * registered.
+ *
+ * @remarks
+ * {@link run} parses `process.argv` with this command. It is exported for
+ * callers that need to inspect or drive the command tree directly.
+ *
+ * @public
+ */
 const program = new Command()
 
 program
@@ -69,7 +87,7 @@ function processHomeDirOption(): void {
 
 /**
  * Register a process-wide `SIGINT` (Ctrl-C) handler that exits
- * {@link ExitCode.CANCELLED} with a clean message.
+ * `ExitCode.CANCELLED` with a clean message.
  *
  * @remarks
  * Without an explicit `process.on('SIGINT', ...)` listener, Node's default
@@ -87,7 +105,7 @@ function processHomeDirOption(): void {
  * Installing this listener for the whole CLI lifetime closes that gap: any
  * Ctrl-C the process receives -- during a prompt or not -- is treated as the
  * user cancelling the operation and reported the same way every other
- * cancellation is: {@link ExitCode.CANCELLED} (4), documented in
+ * cancellation is: `ExitCode.CANCELLED` (4), documented in
  * `AI_ASSISTANT_GUIDE.md` and `docs/configuration.md`. See issue #100.
  *
  * @public
@@ -99,6 +117,18 @@ export function registerSigintHandler(): void {
   })
 }
 
+/**
+ * Run the `attest-it` command line interface against the current process.
+ *
+ * @remarks
+ * Installs the `SIGINT` handler, applies the hidden `--home-dir` option,
+ * answers `--version` without further setup, initializes the output theme
+ * (except for the shell-completion server), then parses `process.argv` with
+ * {@link program} and applies the global `--verbose` and `--quiet` options.
+ * The `attest-it` and `attest` executables call this function.
+ *
+ * @public
+ */
 export async function run(): Promise<void> {
   // Catch Ctrl-C for the whole process lifetime before doing anything else
   // that could be interrupted (including a prompt). See issue #100.

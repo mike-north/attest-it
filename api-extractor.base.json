@@ -36,7 +36,14 @@
         "logLevel": "warning"
       },
       "ae-missing-release-tag": {
-        "logLevel": "none"
+        "logLevel": "error",
+        "addToApiReportFile": false
+      },
+      // Stays a warning until @attest-it/core's internal synthesizeRootGate
+      // export is renamed, which is an API break held for the owner.
+      "ae-internal-missing-underscore": {
+        "logLevel": "warning",
+        "addToApiReportFile": true
       },
       "ae-misplaced-package-tag": {
         "logLevel": "none"

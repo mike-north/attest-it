@@ -3,6 +3,7 @@ import tseslint from 'typescript-eslint'
 import prettierConfig from 'eslint-config-prettier'
 import nodePlugin from 'eslint-plugin-n'
 import securityPlugin from 'eslint-plugin-security'
+import apiExtractor from '@api-extractor-tools/eslint-plugin'
 import eslintComments from '@eslint-community/eslint-plugin-eslint-comments'
 
 export default tseslint.config(
@@ -70,6 +71,38 @@ export default tseslint.config(
       'security/detect-non-literal-fs-filename': 'off',
       'security/detect-non-literal-require': 'error',
       'security/detect-possible-timing-attacks': 'warn',
+    },
+  },
+  {
+    // Sources of the packages that API Extractor reports on. Release-tag
+    // mistakes show up in the editor, before `pnpm check:api-reports`.
+    // The cli's public API is only its entry point; its other modules are
+    // command implementations that the package does not export.
+    files: [
+      'packages/core/src/**/*.ts',
+      'packages/cli/src/index.ts',
+      'packages/attest-it/src/**/*.ts',
+    ],
+    plugins: { '@api-extractor-tools': apiExtractor },
+    rules: {
+      '@api-extractor-tools/missing-release-tag': 'error',
+      '@api-extractor-tools/override-keyword': 'error',
+      '@api-extractor-tools/forgotten-export': 'error',
+      '@api-extractor-tools/incompatible-release-tags': 'error',
+      '@api-extractor-tools/extra-release-tag': 'error',
+      '@api-extractor-tools/public-on-private-member': 'error',
+      '@api-extractor-tools/public-on-non-exported': 'error',
+      '@api-extractor-tools/valid-enum-type': 'error',
+    },
+  },
+  {
+    // The versioned-config migration graphs and their per-version types are
+    // tagged @public (which also keeps knip from reporting them) but are
+    // inferred from @internal Zod schemas. None of them is reachable from the
+    // @attest-it/core entry point, so API Extractor never reports on them.
+    files: ['packages/core/src/config/migrations/**/*.ts'],
+    rules: {
+      '@api-extractor-tools/incompatible-release-tags': 'off',
     },
   },
   prettierConfig,
