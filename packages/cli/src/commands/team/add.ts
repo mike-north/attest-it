@@ -97,7 +97,7 @@ async function runAdd(options: AddOptions = {}): Promise<void> {
       if (!/^[a-z0-9-]+$/.test(value)) {
         return 'Slug must contain only lowercase letters, numbers, and hyphens'
       }
-      // eslint-disable-next-line security/detect-object-injection
+      // eslint-disable-next-line security/detect-object-injection -- value passed the lowercase-letters, digits and hyphens pattern above; this only checks for an existing member
       if (existingTeam[value]) {
         return `Team member "${value}" already exists`
       }

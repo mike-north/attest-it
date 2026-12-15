@@ -26,7 +26,7 @@ import { fetchPolicyFromRef, getRepoInfo, getBaseBranch, isPullRequest } from '.
 function isFileNotFoundError(err: unknown): err is Error & { code: string; path?: string } {
   if (!(err instanceof Error)) return false
   // Type assertion justified: we're in a type guard checking runtime properties
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- inside a type guard; the assertion only reads the runtime code property of an Error
   const errWithCode = err as { code?: unknown }
   return 'code' in err && errWithCode.code === 'ENOENT'
 }
@@ -151,7 +151,7 @@ export async function run(): Promise<void> {
 
     // Filter to specific suite if requested
     if (suite) {
-      // eslint-disable-next-line security/detect-object-injection
+      // eslint-disable-next-line security/detect-object-injection -- looks up the requested suite by name in the parsed config record; a missing suite is handled below
       const suiteConfig = config.suites[suite]
       if (!suiteConfig) {
         core.setFailed(`Suite "${suite}" not found in config`)

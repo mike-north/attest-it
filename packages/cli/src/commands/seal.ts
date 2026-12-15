@@ -431,7 +431,7 @@ async function processSingleGate(
 
   // Check if gate already has a valid seal (full verification, not just existence)
   // and --force not specified
-  // eslint-disable-next-line security/detect-object-injection
+  // eslint-disable-next-line security/detect-object-injection -- looks up an existing seal by gate id in the parsed seals record; a missing seal is handled below
   const existingSeal = sealsFile.seals[gateId]
   if (existingSeal && !options.force) {
     const verification = verifyGateSeal(config, gateId, sealsFile, fingerprintResult.fingerprint)
@@ -485,7 +485,7 @@ async function processSingleGate(
   })
 
   // Add seal to seals file
-  // eslint-disable-next-line security/detect-object-injection
+  // eslint-disable-next-line security/detect-object-injection -- stores the new seal under the gate id being sealed in the parsed seals record
   sealsFile.seals[gateId] = seal
 
   if (!options.json) {

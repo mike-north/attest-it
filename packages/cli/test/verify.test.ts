@@ -31,7 +31,7 @@ const mockConsoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {
 const mockProcessExit = vi
   .spyOn(process, 'exit')
   // @ts-expect-error - Mocking process.exit which has a complex signature
-  // eslint-disable-next-line @typescript-eslint/no-empty-function
+  // eslint-disable-next-line @typescript-eslint/no-empty-function -- process.exit is stubbed with a no-op so the command under test does not end the test run
   .mockImplementation(() => {})
 
 // Import mocked functions

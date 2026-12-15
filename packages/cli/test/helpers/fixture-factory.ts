@@ -181,7 +181,7 @@ export async function createProjectFixture(options: ProjectFixtureOptions = {}):
       project.files[filePath] = content
     } else {
       // Build nested directory structure
-      /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment */
+      /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment -- walks the fixture's nested file tree, creating directories by path segment; the tree has no static shape */
       let current: any = project.files
       for (let i = 0; i < parts.length - 1; i++) {
         const part = parts[i]

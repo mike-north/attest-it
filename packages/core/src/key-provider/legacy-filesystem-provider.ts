@@ -107,7 +107,7 @@ export class LegacyFilesystemKeyProvider implements KeyProvider {
    * @throws Always throws an informative error directing the user to `identity create`
    */
   // Must stay async so the throw below becomes a rejected Promise, matching the KeyProvider interface contract
-  // eslint-disable-next-line @typescript-eslint/require-await
+  // eslint-disable-next-line @typescript-eslint/require-await -- must stay async so the throw becomes a rejected Promise, as the KeyProvider interface requires
   async generateKeyPair(_options: KeygenProviderOptions): Promise<KeyGenerationResult> {
     throw new Error(
       'Legacy filesystem provider does not support key generation. ' +

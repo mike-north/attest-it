@@ -542,7 +542,7 @@ async function promptForSeal(
       return 'not-attempted'
     }
 
-    // eslint-disable-next-line security/detect-object-injection
+    // eslint-disable-next-line security/detect-object-injection -- the gate id was checked to exist in config.gates just above
     const gate = config.gates[gateId]
     const identitySlug = localConfig.activeIdentity
 
@@ -583,7 +583,7 @@ async function promptForSeal(
     const sealsFile = readSealsSync(projectRoot, config.settings.sealsPath)
 
     // Add seal to seals file
-    // eslint-disable-next-line security/detect-object-injection
+    // eslint-disable-next-line security/detect-object-injection -- stores the new seal under the gate id that was checked to exist in config.gates above
     sealsFile.seals[gateId] = seal
 
     // Write seals file

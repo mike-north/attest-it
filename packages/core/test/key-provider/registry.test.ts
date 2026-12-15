@@ -55,17 +55,17 @@ class MockKeyProvider implements KeyProvider {
 
   constructor(private config: KeyProviderConfig) {}
 
-  // eslint-disable-next-line @typescript-eslint/require-await
+  // eslint-disable-next-line @typescript-eslint/require-await -- test double keeps the async signature of the KeyProvider interface
   async isAvailable(): Promise<boolean> {
     return true
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
+  // eslint-disable-next-line @typescript-eslint/require-await -- test double keeps the async signature of the KeyProvider interface
   async keyExists(_keyRef: string): Promise<boolean> {
     return true
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
+  // eslint-disable-next-line @typescript-eslint/require-await -- test double keeps the async signature of the KeyProvider interface
   async getPrivateKey(keyRef: string) {
     return {
       keyPath: keyRef,
@@ -75,7 +75,7 @@ class MockKeyProvider implements KeyProvider {
     }
   }
 
-  // eslint-disable-next-line @typescript-eslint/require-await
+  // eslint-disable-next-line @typescript-eslint/require-await -- test double keeps the async signature of the KeyProvider interface
   async generateKeyPair() {
     return {
       privateKeyRef: 'mock-private',

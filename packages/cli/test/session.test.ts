@@ -339,7 +339,7 @@ describe('session', () => {
       let savedData = ''
       vi.mocked(fs.writeFile).mockImplementation((_path, data) => {
         // Type assertion needed because data can be string | Buffer
-        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the test only ever writes string data through the mocked writeFile
         savedData = data as string
         return Promise.resolve()
       })

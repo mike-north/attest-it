@@ -272,7 +272,7 @@ async function verifyGate(
   baseDir: string,
   artifactPath?: string,
 ): Promise<ArtifactVerification> {
-  // eslint-disable-next-line security/detect-object-injection
+  // eslint-disable-next-line security/detect-object-injection -- looks up a gate by id in the parsed config record; a missing id yields undefined and is handled below
   const gate = config.gates?.[gateId]
   if (!gate) {
     return fail('malformed', `Gate '${gateId}' not found in configuration`, {
@@ -497,7 +497,7 @@ export async function status(
     }
   } else {
     for (const gateId of Object.keys(loaded.gates ?? {})) {
-      // eslint-disable-next-line security/detect-object-injection
+      // eslint-disable-next-line security/detect-object-injection -- gateId comes from Object.keys of this same gates record
       const gate = loaded.gates?.[gateId]
       if (gate && isPatternGate(gate)) {
         results.push(...(await verifyPatternGate(loaded, gateId, gate, baseDir)))
@@ -521,7 +521,7 @@ async function verifyPathInGate(
   baseDir: string,
   artifactPath: string,
 ): Promise<ArtifactVerification> {
-  // eslint-disable-next-line security/detect-object-injection
+  // eslint-disable-next-line security/detect-object-injection -- looks up a gate by id in the parsed config record; a missing id yields undefined and is handled below
   const gate = config.gates?.[gateId]
   if (gate && isPatternGate(gate)) {
     const target = normalizeRelativePath(artifactPath, baseDir)
@@ -564,7 +564,7 @@ export async function fingerprint(
   if (typeof gate !== 'string') {
     return gate
   }
-  // eslint-disable-next-line security/detect-object-injection
+  // eslint-disable-next-line security/detect-object-injection -- looks up a gate by id in the parsed config record; a missing id yields undefined and is handled below
   const gateConfig = loaded.gates?.[gate]
   if (!gateConfig) {
     return fail('malformed', `Gate '${gate}' not found in configuration`, {
@@ -660,7 +660,7 @@ export async function seal(
   if (typeof gate !== 'string') {
     return gate
   }
-  // eslint-disable-next-line security/detect-object-injection
+  // eslint-disable-next-line security/detect-object-injection -- looks up a gate by id in the parsed config record; a missing id yields undefined and is handled below
   const gateConfig = loaded.gates?.[gate]
   if (!gateConfig) {
     return fail('malformed', `Gate '${gate}' not found in configuration`, {
@@ -842,7 +842,7 @@ async function gateChangedSince(
   baseDir: string,
   since: Date,
 ): Promise<boolean> {
-  // eslint-disable-next-line security/detect-object-injection
+  // eslint-disable-next-line security/detect-object-injection -- looks up a gate by id in the parsed config record; a missing id yields undefined and is handled below
   const gate = config.gates?.[gateId]
   if (!gate) {
     return false
@@ -915,7 +915,7 @@ export async function verifyAll(
     if (since && !(await gateChangedSince(loaded, gateId, baseDir, since))) {
       continue
     }
-    // eslint-disable-next-line security/detect-object-injection
+    // eslint-disable-next-line security/detect-object-injection -- looks up a gate by id in the parsed config record; a missing id yields undefined and is handled below
     const gate = loaded.gates?.[gateId]
     if (gate && isPatternGate(gate)) {
       results.push(...(await verifyPatternGate(loaded, gateId, gate, baseDir)))

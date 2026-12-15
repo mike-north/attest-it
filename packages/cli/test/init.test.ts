@@ -579,7 +579,6 @@ describe('init command', () => {
       vi.mocked(migrateUnifiedContent).mockReturnValue({
         policy: mockPolicy,
         operational: mockOperational,
-        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- test double for the core migration return shape
       } as ReturnType<typeof migrateUnifiedContent>)
     })
 

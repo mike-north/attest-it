@@ -279,7 +279,7 @@ export async function loadLocalConfig(configPath?: string): Promise<LocalConfig 
 
   // Add version field if not present (treat versionless as v1)
   if (rawData && typeof rawData === 'object' && !('version' in rawData)) {
-    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- rawData was narrowed to a non-null object without a version key just above; the assertion only allows setting that key before schema validation
     const mutableData = rawData as Record<string, unknown>
     mutableData.version = 1
   }
@@ -287,7 +287,7 @@ export async function loadLocalConfig(configPath?: string): Promise<LocalConfig 
   // Detect version and migrate to v2 if needed
   const sourceVersion =
     rawData && typeof rawData === 'object' && 'version' in rawData
-      ? // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+      ? // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- rawData was narrowed to an object that has a version key on the line above; the assertion only reads that key
         String((rawData as Record<string, unknown>).version)
       : '1'
 

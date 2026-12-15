@@ -222,7 +222,7 @@ export function verifySeal(seal: Seal, config: AttestItConfig): SignatureVerific
     }
   }
 
-  // eslint-disable-next-line security/detect-object-injection
+  // eslint-disable-next-line security/detect-object-injection -- looks up the team member a seal names in the parsed team record; an unknown signer is rejected just below
   const teamMember = config.team[sealedBy]
   if (!teamMember) {
     return {

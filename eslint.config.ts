@@ -3,6 +3,7 @@ import tseslint from 'typescript-eslint'
 import prettierConfig from 'eslint-config-prettier'
 import nodePlugin from 'eslint-plugin-n'
 import securityPlugin from 'eslint-plugin-security'
+import eslintComments from '@eslint-community/eslint-plugin-eslint-comments'
 
 export default tseslint.config(
   eslint.configs.recommended,
@@ -15,11 +16,22 @@ export default tseslint.config(
         tsconfigRootDir: import.meta.dirname,
       },
     },
+    // Flat config reports unused directives natively; the plugin rule stays on so the
+    // policy is visible next to require-description.
+    linterOptions: { reportUnusedDisableDirectives: 'error' },
     plugins: {
       n: nodePlugin,
       security: securityPlugin,
+      '@eslint-community/eslint-comments': eslintComments,
     },
     rules: {
+      // Every suppression must say why it exists, and must still suppress a real diagnostic.
+      '@eslint-community/eslint-comments/require-description': [
+        'error',
+        { ignore: ['eslint-enable'] },
+      ],
+      '@eslint-community/eslint-comments/no-unused-disable': 'error',
+
       // Allow underscore-prefixed unused variables and parameters
       '@typescript-eslint/no-unused-vars': [
         'error',

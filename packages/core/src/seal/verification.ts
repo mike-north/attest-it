@@ -68,7 +68,7 @@ export function verifyGateSeal(
   }
 
   // Check if a seal exists for this gate
-  // eslint-disable-next-line security/detect-object-injection
+  // eslint-disable-next-line security/detect-object-injection -- looks up a seal by gate id in the parsed seals record; a missing seal is handled below
   const seal = seals.seals[gateId]
   if (!seal) {
     return {
@@ -239,7 +239,7 @@ export function verifyAllSeals(
   const results: SealVerificationResult[] = []
 
   for (const gateId of Object.keys(config.gates)) {
-    // eslint-disable-next-line security/detect-object-injection
+    // eslint-disable-next-line security/detect-object-injection -- gateId comes from Object.keys of the config's gates; a gate with no fingerprint is reported below
     const fingerprint = fingerprints[gateId]
     if (!fingerprint) {
       results.push({
