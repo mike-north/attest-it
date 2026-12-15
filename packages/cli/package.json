@@ -50,9 +50,11 @@
   "repository": "attest-it/attest-it",
   "scripts": {
     "build": "tsup",
-    "check": "pnpm run check:eslint && pnpm run check:types",
+    "check": "pnpm run check:api-report && pnpm run check:eslint && pnpm run check:types",
+    "check:api-report": "api-extractor run",
     "check:eslint": "eslint src",
     "check:types": "tsc --noEmit",
+    "generate:api-report": "api-extractor run --local",
     "test": "vitest run",
     "test:docker": "vitest run --config test/docker/vitest.docker.config.ts",
     "test:docker:build": "docker compose -f test/docker/docker-compose.yml build",

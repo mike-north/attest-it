@@ -22,6 +22,7 @@ import { getVaultKeeperConfigDir } from '../identity/config.js'
  */
 export type KeyProviderFactory = (config: KeyProviderConfig) => KeyProvider
 
+/* eslint-disable @typescript-eslint/no-extraneous-class -- the class is a namespace for static registry methods and is part of the public API in this shape */
 /**
  * Registry for key provider implementations.
  *
@@ -32,7 +33,6 @@ export type KeyProviderFactory = (config: KeyProviderConfig) => KeyProvider
  * Note: This class is used as a namespace for static methods.
  * @public
  */
-// eslint-disable-next-line @typescript-eslint/no-extraneous-class
 export class KeyProviderRegistry {
   private static providers = new Map<string, KeyProviderFactory>()
 
@@ -70,6 +70,7 @@ export class KeyProviderRegistry {
     return Array.from(this.providers.keys())
   }
 }
+/* eslint-enable @typescript-eslint/no-extraneous-class */
 
 // Register the filesystem provider backed by VaultKeeper's file backend.
 // The config dir is resolved at *retrieval* time (per factory invocation, not
