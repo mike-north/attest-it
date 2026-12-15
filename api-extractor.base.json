@@ -45,6 +45,10 @@
         "logLevel": "warning",
         "addToApiReportFile": true
       },
+      "ae-internal-missing-underscore": {
+        "logLevel": "error",
+        "addToApiReportFile": false
+      },
       "ae-misplaced-package-tag": {
         "logLevel": "none"
       }

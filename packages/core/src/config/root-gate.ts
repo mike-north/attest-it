@@ -90,7 +90,7 @@ export class RootGateVerificationError extends Error {
  * @returns A synthetic gate covering the policy file.
  * @internal
  */
-export function synthesizeRootGate(rootGate: RootGateConfig, policyRelPath: string): GateConfig {
+export function _synthesizeRootGate(rootGate: RootGateConfig, policyRelPath: string): GateConfig {
   return {
     name: 'Root Gate',
     description: rootGate.description ?? 'Trust anchor over .attest-it/policy.yaml',
@@ -300,7 +300,7 @@ export function verifyRootGate(params: {
     }
   }
 
-  const syntheticGate = synthesizeRootGate(config.rootGate, DEFAULT_POLICY_REL_PATH)
+  const syntheticGate = _synthesizeRootGate(config.rootGate, DEFAULT_POLICY_REL_PATH)
   const configWithRoot: AttestItConfig = {
     ...config,
     gates: { ...config.gates, [ROOT_GATE_ID]: syntheticGate },
