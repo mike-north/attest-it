@@ -70,7 +70,7 @@ export {
   verifyRootGate,
   createRootSeal,
   createRootSealWithProvider,
-  synthesizeRootGate,
+  _synthesizeRootGate,
   computePolicyFingerprint,
   computePolicyFingerprintSync,
   isBlockingRootGateState,

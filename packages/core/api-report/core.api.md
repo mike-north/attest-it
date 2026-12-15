@@ -868,10 +868,8 @@ export interface SuiteConfig {
     timeout?: string;
 }
 
-// Warning: (ae-internal-missing-underscore) The name "synthesizeRootGate" should be prefixed with an underscore because the declaration is marked as @internal
-//
 // @internal
-export function synthesizeRootGate(rootGate: RootGateConfig, policyRelPath: string): GateConfig;
+export function _synthesizeRootGate(rootGate: RootGateConfig, policyRelPath: string): GateConfig;
 
 // @public
 export interface TeamMember {
