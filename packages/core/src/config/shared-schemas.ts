@@ -74,7 +74,7 @@ export const durationSchema = z.string().refine(
     try {
       // Type assertion needed because ms has strict StringValue type
       // We validate the result is a positive number below
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-argument, @typescript-eslint/consistent-type-assertions
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-argument, @typescript-eslint/consistent-type-assertions -- ms() accepts only its StringValue template type; any input is passed and the result is checked to be a positive number below
       const parsed = ms(val as any)
       return typeof parsed === 'number' && parsed > 0
     } catch {

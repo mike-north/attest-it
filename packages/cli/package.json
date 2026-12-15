@@ -52,7 +52,7 @@
     "build": "tsup",
     "check": "pnpm run check:api-report && pnpm run check:eslint && pnpm run check:types",
     "check:api-report": "api-extractor run",
-    "check:eslint": "eslint src",
+    "check:eslint": "eslint src test bin",
     "check:types": "tsc --noEmit",
     "generate:api-report": "api-extractor run --local",
     "test": "vitest run",

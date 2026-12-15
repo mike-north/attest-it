@@ -16,7 +16,8 @@
   "private": true,
   "scripts": {
     "build": "tsup",
-    "lint": "eslint src",
+    "check": "pnpm run lint",
+    "lint": "eslint src test",
     "test": "vitest run",
     "test:act": "act -W ./test/act-workflows push --container-architecture linux/amd64",
     "typecheck": "tsc --noEmit"

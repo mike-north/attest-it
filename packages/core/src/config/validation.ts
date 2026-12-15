@@ -79,7 +79,7 @@ export function validateSuiteGateReferences(
     const gateName = suiteConfig.gate
 
     // Check if the referenced gate exists in the policy
-    // eslint-disable-next-line security/detect-object-injection
+    // eslint-disable-next-line security/detect-object-injection -- looks up the gate a suite names in the policy's gates record; a missing gate is reported as a validation error below
     const gate = gates[gateName]
     if (gate === undefined) {
       errors.push({
@@ -93,7 +93,7 @@ export function validateSuiteGateReferences(
 
     // Validate that all authorized signers exist in the team
     for (const signerSlug of gate.authorizedSigners) {
-      // eslint-disable-next-line security/detect-object-injection
+      // eslint-disable-next-line security/detect-object-injection -- checks that a signer slug the gate lists exists in the team record; a missing slug is reported as a validation error
       if (team[signerSlug] === undefined) {
         errors.push({
           type: 'MISSING_TEAM_MEMBER',

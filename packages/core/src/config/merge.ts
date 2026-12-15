@@ -174,7 +174,7 @@ export function mergeConfigs(policy: PolicyConfig, operational: OperationalConfi
   // Convert suites
   const suites: Record<string, SuiteConfig> = {}
   for (const [name, suite] of Object.entries(operational.suites)) {
-    // eslint-disable-next-line security/detect-object-injection
+    // eslint-disable-next-line security/detect-object-injection -- writes into a record created just above, keyed by Object.entries of the validated suites
     suites[name] = toSuiteConfig(name, suite)
   }
 
@@ -201,7 +201,7 @@ export function mergeConfigs(policy: PolicyConfig, operational: OperationalConfi
   if (policy.team !== undefined) {
     const team: Record<string, TeamMember> = {}
     for (const [slug, member] of Object.entries(policy.team)) {
-      // eslint-disable-next-line security/detect-object-injection
+      // eslint-disable-next-line security/detect-object-injection -- writes into a record created just above, keyed by Object.entries of the validated team
       team[slug] = toTeamMember(member)
     }
     config.team = team
@@ -211,7 +211,7 @@ export function mergeConfigs(policy: PolicyConfig, operational: OperationalConfi
   if (policy.gates !== undefined) {
     const gates: Record<string, GateConfig> = {}
     for (const [slug, gate] of Object.entries(policy.gates)) {
-      // eslint-disable-next-line security/detect-object-injection
+      // eslint-disable-next-line security/detect-object-injection -- writes into a record created just above, keyed by Object.entries of the validated gates
       gates[slug] = toGateConfig(gate)
     }
     config.gates = gates

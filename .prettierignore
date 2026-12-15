@@ -13,3 +13,5 @@ pnpm-lock.yaml
 
 # Intentionally malformed files for testing
 packages/cli/test/docker/fixtures/corrupted-config/config.yaml
+# ESLint bulk-suppression baselines are written by `eslint --suppress-all` / `--prune-suppressions`
+**/eslint-suppressions.json

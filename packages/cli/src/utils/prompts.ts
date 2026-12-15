@@ -25,7 +25,7 @@ export function isInteractiveTTY(): boolean {
   // it is `undefined` whenever stdin is not a TTY (piped input, /dev/null) --
   // exactly the case this function exists to detect. The explicit coercion
   // is intentional, not redundant, despite the ambient type declaration.
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-conversion
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-conversion -- isTTY is undefined at runtime when stdin is not a TTY, despite its boolean type; the coercion is intentional
   return Boolean(process.stdin.isTTY)
 }
 

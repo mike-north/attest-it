@@ -206,7 +206,7 @@ describe('fetchPolicyFromRef', () => {
 
     it('should propagate 404 errors for missing files', async () => {
       const error = new Error('Not Found')
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- attaches the status field Octokit request errors carry to a plain Error
       ;(error as any).status = 404
       mockOctokit.rest.repos.getContent.mockRejectedValue(error)
 
@@ -215,7 +215,7 @@ describe('fetchPolicyFromRef', () => {
 
     it('should propagate permission errors', async () => {
       const error = new Error('Resource not accessible by integration')
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- attaches the status field Octokit request errors carry to a plain Error
       ;(error as any).status = 403
       mockOctokit.rest.repos.getContent.mockRejectedValue(error)
 

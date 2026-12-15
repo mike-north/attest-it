@@ -10,7 +10,7 @@ function hasVersion(data: unknown): data is { version: string } {
     typeof data === 'object' &&
     data !== null &&
     'version' in data &&
-    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- data was narrowed to an object with a version key above; the assertion only reads that key to check its type
     typeof (data as { version: unknown }).version === 'string'
   )
 }

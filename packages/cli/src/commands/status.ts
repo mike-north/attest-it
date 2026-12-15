@@ -103,7 +103,7 @@ async function runStatus(
 
     // Validate that specified gates exist
     for (const gateId of gatesToCheck) {
-      // eslint-disable-next-line security/detect-object-injection
+      // eslint-disable-next-line security/detect-object-injection -- looks up a gate by id in the parsed config record; a missing id is reported just below
       if (!config.gates[gateId]) {
         error(`Gate '${gateId}' not found in configuration`)
         process.exit(ExitCode.CONFIG_ERROR)
