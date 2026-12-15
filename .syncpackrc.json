@@ -2,6 +2,34 @@
   "$schema": "https://raw.githubusercontent.com/JamieMason/syncpack/main/config.schema.json",
   "versionGroups": [
     {
+      "label": "Dependency direction: @attest-it/core is the base layer and depends on no other workspace package",
+      "packages": ["@attest-it/core"],
+      "dependencies": ["@attest-it/cli", "@attest-it/github-action", "attest-it"],
+      "dependencyTypes": ["prod", "dev", "peer", "optional"],
+      "isBanned": true
+    },
+    {
+      "label": "Dependency direction: @attest-it/cli builds on core only, never on the umbrella package or the GitHub Action",
+      "packages": ["@attest-it/cli"],
+      "dependencies": ["@attest-it/github-action", "attest-it"],
+      "dependencyTypes": ["prod", "dev", "peer", "optional"],
+      "isBanned": true
+    },
+    {
+      "label": "Dependency direction: @attest-it/github-action builds on core only, never on the CLI or the umbrella package",
+      "packages": ["@attest-it/github-action"],
+      "dependencies": ["@attest-it/cli", "attest-it"],
+      "dependencyTypes": ["prod", "dev", "peer", "optional"],
+      "isBanned": true
+    },
+    {
+      "label": "Dependency direction: the attest-it umbrella package never depends on the private GitHub Action",
+      "packages": ["attest-it"],
+      "dependencies": ["@attest-it/github-action"],
+      "dependencyTypes": ["prod", "dev", "peer", "optional"],
+      "isBanned": true
+    },
+    {
       "label": "Exclude workspace dependencies",
       "dependencies": ["**"],
       "dependencyTypes": ["prod", "dev", "peer", "optional", "local"],
