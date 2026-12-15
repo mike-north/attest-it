@@ -112,7 +112,7 @@ function isValidSession(data: unknown): data is Session {
   }
 
   // We need to access properties of unknown object, so we check each property
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- data is unknown; the assertion only allows reading properties, each of which is type-checked below
   const obj = data as Record<string, unknown>
 
   return (

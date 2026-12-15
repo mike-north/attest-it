@@ -21,7 +21,7 @@ export function isAuthorizedSigner(
   gateId: string,
   publicKey: string,
 ): boolean {
-  // eslint-disable-next-line security/detect-object-injection
+  // eslint-disable-next-line security/detect-object-injection -- looks up a gate by id in the parsed config record; a missing id yields undefined and is handled below
   const gate = config.gates?.[gateId]
   if (!gate) {
     return false
@@ -50,7 +50,7 @@ export function isAuthorizedSigner(
  * @public
  */
 export function getAuthorizedSignersForGate(config: AttestItConfig, gateId: string): TeamMember[] {
-  // eslint-disable-next-line security/detect-object-injection
+  // eslint-disable-next-line security/detect-object-injection -- looks up a gate by id in the parsed config record; a missing id yields undefined and is handled below
   const gate = config.gates?.[gateId]
   if (!gate || !config.team) {
     return []
@@ -58,7 +58,7 @@ export function getAuthorizedSignersForGate(config: AttestItConfig, gateId: stri
 
   const authorizedMembers: TeamMember[] = []
   for (const signerSlug of gate.authorizedSigners) {
-    // eslint-disable-next-line security/detect-object-injection
+    // eslint-disable-next-line security/detect-object-injection -- looks up a team member by the slug the gate lists; a slug with no member is skipped below
     const member = config.team[signerSlug]
     if (member) {
       authorizedMembers.push(member)
@@ -123,7 +123,7 @@ function findTeamMemberSlug(config: AttestItConfig, teamMember: TeamMember): str
  * @public
  */
 export function getGate(config: AttestItConfig, gateId: string): GateConfig | undefined {
-  // eslint-disable-next-line security/detect-object-injection
+  // eslint-disable-next-line security/detect-object-injection -- looks up a gate by id in the parsed config record; a missing id returns undefined to the caller
   return config.gates?.[gateId]
 }
 

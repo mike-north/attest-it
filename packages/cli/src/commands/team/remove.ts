@@ -34,7 +34,7 @@ export async function runRemove(slug: string, options: { force?: boolean }): Pro
     const { policy } = editablePolicy
 
     // Check if member exists
-    // eslint-disable-next-line security/detect-object-injection
+    // eslint-disable-next-line security/detect-object-injection -- looks up a team member by slug in the parsed policy; a missing member is reported just below
     const existingMember = policy.team?.[slug]
     if (!existingMember) {
       error(`Team member "${slug}" not found`)
@@ -116,7 +116,7 @@ export async function runRemove(slug: string, options: { force?: boolean }): Pro
 
     // Remove from team
     const updatedTeam = { ...policy.team }
-    // eslint-disable-next-line @typescript-eslint/no-dynamic-delete, security/detect-object-injection
+    // eslint-disable-next-line @typescript-eslint/no-dynamic-delete, security/detect-object-injection -- removes the member, confirmed to exist above, from a shallow copy of the team record
     delete updatedTeam[slug]
 
     // Remove from all gate authorizations. Builds an entirely new `gates`

@@ -337,7 +337,6 @@ describe('runInteractive', () => {
 
     it('should handle missing suite in config', async () => {
       const config = createMockConfig()
-      // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
       delete config.suites.unit
 
       vi.mocked(loadSplitConfig).mockResolvedValue(config)

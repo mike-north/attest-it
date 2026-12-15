@@ -384,7 +384,7 @@ function readSectionKeys(filePath: string, section: 'gates' | 'suites'): string[
     return []
   }
   // `section` is one of two hard-coded literals, not attacker-controlled.
-  // eslint-disable-next-line security/detect-object-injection
+  // eslint-disable-next-line security/detect-object-injection -- section is one of two hard-coded literals, not attacker-controlled
   const value = parsed[section]
   return isPlainRecord(value) ? Object.keys(value) : []
 }

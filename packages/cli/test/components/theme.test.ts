@@ -189,7 +189,7 @@ describe('theme module', () => {
       // Should support method chaining
       // We're testing the API shape here, which requires accessing methods.
       // The unbound-method warning is not applicable since we immediately call it.
-      // eslint-disable-next-line @typescript-eslint/unbound-method
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- the test only checks that the chained method exists; it is never called unbound
       const { bold } = theme.red
       expect(bold).toBeDefined()
 

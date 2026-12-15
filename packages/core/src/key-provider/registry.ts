@@ -32,7 +32,7 @@ export type KeyProviderFactory = (config: KeyProviderConfig) => KeyProvider
  * Note: This class is used as a namespace for static methods.
  * @public
  */
-// eslint-disable-next-line @typescript-eslint/no-extraneous-class
+// eslint-disable-next-line @typescript-eslint/no-extraneous-class -- the class is a namespace for static registry methods and is part of the public API in this shape
 export class KeyProviderRegistry {
   private static providers = new Map<string, KeyProviderFactory>()
 

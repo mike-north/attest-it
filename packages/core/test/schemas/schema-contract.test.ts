@@ -56,7 +56,7 @@
  * See schemas/v1/README.md for the full policy on schema versioning.
  */
 
-/* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/consistent-type-assertions */
+/* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/consistent-type-assertions -- Ajv's types do not resolve in the test environment, see the note below */
 /**
  * ESLint type-safety rules are disabled for this file because Ajv's types
  * don't resolve correctly in the test environment. The schema validation

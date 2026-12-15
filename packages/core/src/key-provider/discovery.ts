@@ -124,7 +124,7 @@ export async function listOnePasswordAccounts(): Promise<ListAccountsResult> {
   }
   // Type assertion needed: We validate it's an array, but can't validate structure
   // at runtime without a full validation library. The op CLI output format is trusted.
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- parsed was checked to be an array above; element shape is trusted because it is the op CLI's own output
   const basicAccounts = parsed as OnePasswordAccount[]
 
   type AccountResult =
@@ -242,7 +242,7 @@ export async function listOnePasswordVaults(accountUuid?: string): Promise<OnePa
     throw new Error('Unexpected response from 1Password: vault list is not an array')
   }
   // Type assertion needed: same rationale as listOnePasswordAccounts
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- parsed was checked to be an array above; element shape is trusted because it is the op CLI's own output
   return parsed as OnePasswordVault[]
 }
 
