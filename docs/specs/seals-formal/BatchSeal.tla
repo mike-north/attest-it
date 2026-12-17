@@ -1,128 +1,187 @@
 ----------------------------- MODULE BatchSeal -----------------------------
 EXTENDS FiniteSets, TLC
 
-\* This module models one `attest-it seal g1 g2 g3` invocation. g1 follows the
-\* ordinary aggregate path: its created seal is buffered in memory until the loop
-\* ends. g2 fails during signing. g3 follows the pattern-gate path: its seal is
-\* written immediately, but only after createSealWithProvider has returned a
-\* signature. The command continues after g2, then persists g1 and reports.
+\* This module models one command containing an ordinary aggregate gate and a
+\* two-artifact pattern gate. The two gates may be attempted in either order.
+\* Pattern artifacts follow their deterministic artifact order, and each is
+\* signed then written before the next artifact starts. Signing failure or write
+\* failure can therefore leave a persisted prefix. Ordinary seals remain in an
+\* in-memory aggregate until all gate work has resolved.
 \*
-\* `signed` is the durable evidence ledger: a gate enters it only after the
-\* signing operation returns. `persisted` is what later verification can read.
-\* The abstraction assumes unchanged content during this one command, so every
-\* persisted signed seal verifies and no unsigned record can verify.
+\* `signed` is evidence that createSealWithProvider completed. `persisted` is
+\* the file view later verification can read. The command outcome is a derived
+\* operator over failures and completion state; no action writes success/failure.
 
 CONSTANT RecordedFailureMakesCommandFail
-
 ASSUME RecordedFailureMakesCommandFail \in BOOLEAN
 
-Gates == {"g1", "g2", "g3"}
-Outcomes == {"not-reported", "success", "failure"}
+OrdinaryUnit == "ordinary"
+PatternArtifacts == {"p1", "p2"}
+Units == {OrdinaryUnit} \cup PatternArtifacts
+GateIds == {"ordinary-gate", "pattern-gate"}
+Outcomes == {"running", "success", "failure"}
 
-VARIABLES phase, signed, buffered, persisted, failed, topLevelFailure, report
+VARIABLES
+  ordinaryAttempted,
+  patternCompleted,
+  patternAborted,
+  signed,
+  buffered,
+  persisted,
+  failures,
+  aggregateResolved,
+  topLevelFailure,
+  finished
 
-vars == <<phase, signed, buffered, persisted, failed, topLevelFailure, report>>
+vars == <<
+  ordinaryAttempted, patternCompleted, patternAborted, signed, buffered,
+  persisted, failures, aggregateResolved, topLevelFailure, finished
+>>
 
 Init ==
-  /\ phase = "seal-g1"
+  /\ ordinaryAttempted = FALSE
+  /\ patternCompleted = {}
+  /\ patternAborted = FALSE
   /\ signed = {}
   /\ buffered = {}
   /\ persisted = {}
-  /\ failed = {}
+  /\ failures = {}
+  /\ aggregateResolved = FALSE
   /\ topLevelFailure = FALSE
-  /\ report = "not-reported"
+  /\ finished = FALSE
 
-\* Ordinary single-gate seals are created first and buffered in the aggregate.
-SealFirstAggregateGate ==
-  /\ phase = "seal-g1"
-  /\ signed' = signed \cup {"g1"}
-  /\ buffered' = buffered \cup {"g1"}
-  /\ phase' = "seal-g2"
-  /\ UNCHANGED <<persisted, failed, topLevelFailure, report>>
+PatternReady(artifact) ==
+  /\ artifact \in PatternArtifacts
+  /\ ~patternAborted
+  /\ artifact \notin patternCompleted
+  /\ IF artifact = "p1" THEN TRUE ELSE "p1" \in patternCompleted
 
-\* A provider/passphrase/signing error is caught for this gate and added to the
-\* failure summary. No seal exists to buffer or persist for g2.
-FailSecondGate ==
-  /\ phase = "seal-g2"
-  /\ failed' = failed \cup {"g2"}
-  /\ phase' = "seal-g3"
-  /\ UNCHANGED <<signed, buffered, persisted, topLevelFailure, report>>
+CompleteOrdinarySeal ==
+  /\ ~finished
+  /\ ~ordinaryAttempted
+  /\ ordinaryAttempted' = TRUE
+  /\ signed' = signed \cup {OrdinaryUnit}
+  /\ buffered' = buffered \cup {OrdinaryUnit}
+  /\ UNCHANGED <<patternCompleted, patternAborted, persisted, failures,
+       aggregateResolved, topLevelFailure, finished>>
 
-\* Pattern-gate storage writes immediately, but the write follows successful
-\* seal creation. The same gate therefore enters signed before persisted.
-SealThirdPatternGate ==
-  /\ phase = "seal-g3"
-  /\ signed' = signed \cup {"g3"}
-  /\ persisted' = persisted \cup {"g3"}
-  /\ phase' = "persist-aggregate"
-  /\ UNCHANGED <<buffered, failed, topLevelFailure, report>>
+FailOrdinarySigning ==
+  /\ ~finished
+  /\ ~ordinaryAttempted
+  /\ ordinaryAttempted' = TRUE
+  /\ failures' = failures \cup {"ordinary-gate"}
+  /\ UNCHANGED <<patternCompleted, patternAborted, signed, buffered, persisted,
+       aggregateResolved, topLevelFailure, finished>>
 
-\* After all requested gates are attempted, aggregate storage writes exactly the
-\* seals returned by successful signing operations.
+\* A successful pattern artifact is durably written before the loop advances.
+CompletePatternArtifact(artifact) ==
+  /\ ~finished
+  /\ PatternReady(artifact)
+  /\ patternCompleted' = patternCompleted \cup {artifact}
+  /\ signed' = signed \cup {artifact}
+  /\ persisted' = persisted \cup {artifact}
+  /\ UNCHANGED <<ordinaryAttempted, patternAborted, buffered, failures,
+       aggregateResolved, topLevelFailure, finished>>
+
+FailPatternSigning(artifact) ==
+  /\ ~finished
+  /\ PatternReady(artifact)
+  /\ patternAborted' = TRUE
+  /\ failures' = failures \cup {"pattern-gate"}
+  /\ UNCHANGED <<ordinaryAttempted, patternCompleted, signed, buffered,
+       persisted, aggregateResolved, topLevelFailure, finished>>
+
+\* A storage exception can occur after signing but before that artifact becomes
+\* persistent. The outer per-gate catch records failure and skips later files.
+FailPatternWrite(artifact) ==
+  /\ ~finished
+  /\ PatternReady(artifact)
+  /\ patternAborted' = TRUE
+  /\ signed' = signed \cup {artifact}
+  /\ failures' = failures \cup {"pattern-gate"}
+  /\ UNCHANGED <<ordinaryAttempted, patternCompleted, buffered, persisted,
+       aggregateResolved, topLevelFailure, finished>>
+
+PatternResolved == patternAborted \/ patternCompleted = PatternArtifacts
+AllGateWorkResolved == ordinaryAttempted /\ PatternResolved
+
 PersistAggregate ==
-  /\ phase = "persist-aggregate"
+  /\ ~finished
+  /\ AllGateWorkResolved
+  /\ ~aggregateResolved
   /\ persisted' = persisted \cup buffered
-  /\ phase' = "report"
-  /\ UNCHANGED <<signed, buffered, failed, topLevelFailure, report>>
+  /\ aggregateResolved' = TRUE
+  /\ UNCHANGED <<ordinaryAttempted, patternCompleted, patternAborted, signed,
+       buffered, failures, topLevelFailure, finished>>
 
-\* Aggregate storage writes deterministic files one at a time. An IO exception
-\* can therefore leave none or a prefix of the already-signed buffer on disk.
-\* The outer command catch always reports a configuration error instead of
-\* reaching the ordinary summary/exit-status decision.
-AggregateWriteFails ==
-  /\ phase = "persist-aggregate"
-  /\ persisted' \in {persisted, persisted \cup buffered}
+\* The low-level aggregate writer can leave any already-written subset before
+\* its exception reaches the command's outer fail-fast catch.
+FailAggregateWrite(partial) ==
+  /\ ~finished
+  /\ AllGateWorkResolved
+  /\ ~aggregateResolved
+  /\ partial \in SUBSET buffered
+  /\ persisted' = persisted \cup partial
+  /\ aggregateResolved' = TRUE
   /\ topLevelFailure' = TRUE
-  /\ report' = "failure"
-  /\ phase' = "done"
-  /\ UNCHANGED <<signed, buffered, failed>>
+  /\ finished' = TRUE
+  /\ UNCHANGED <<ordinaryAttempted, patternCompleted, patternAborted, signed,
+       buffered, failures>>
 
-\* Current code makes any summary.failed entry blocking. The negative variation
-\* disables only that summary-to-exit-status propagation, retaining the same
-\* partial signed state and the independent fail-fast behavior above.
-ReportResult ==
-  /\ phase = "report"
-  /\ report' = IF RecordedFailureMakesCommandFail /\ failed # {}
-       THEN "failure"
-       ELSE "success"
-  /\ phase' = "done"
-  /\ UNCHANGED <<signed, buffered, persisted, failed, topLevelFailure>>
+CompleteCommand ==
+  /\ ~finished
+  /\ AllGateWorkResolved
+  /\ aggregateResolved
+  /\ finished' = TRUE
+  /\ UNCHANGED <<ordinaryAttempted, patternCompleted, patternAborted, signed,
+       buffered, persisted, failures, aggregateResolved, topLevelFailure>>
 
 Finish ==
-  /\ phase = "done"
+  /\ finished
   /\ UNCHANGED vars
 
 Next ==
-  \/ SealFirstAggregateGate
-  \/ FailSecondGate
-  \/ SealThirdPatternGate
+  \/ CompleteOrdinarySeal
+  \/ FailOrdinarySigning
+  \/ \E artifact \in PatternArtifacts : CompletePatternArtifact(artifact)
+  \/ \E artifact \in PatternArtifacts : FailPatternSigning(artifact)
+  \/ \E artifact \in PatternArtifacts : FailPatternWrite(artifact)
   \/ PersistAggregate
-  \/ AggregateWriteFails
-  \/ ReportResult
+  \/ \E partial \in SUBSET buffered : FailAggregateWrite(partial)
+  \/ CompleteCommand
   \/ Finish
 
 Spec == Init /\ [][Next]_vars
 
+CommandOutcome ==
+  IF ~finished
+  THEN "running"
+  ELSE IF topLevelFailure \/ (RecordedFailureMakesCommandFail /\ failures # {})
+       THEN "failure"
+       ELSE "success"
+
 TypeOK ==
-  /\ phase \in {
-       "seal-g1", "seal-g2", "seal-g3", "persist-aggregate", "report", "done"
-     }
-  /\ signed \in SUBSET Gates
-  /\ buffered \in SUBSET Gates
-  /\ persisted \in SUBSET Gates
-  /\ failed \in SUBSET Gates
+  /\ ordinaryAttempted \in BOOLEAN
+  /\ patternCompleted \in SUBSET PatternArtifacts
+  /\ patternAborted \in BOOLEAN
+  /\ signed \in SUBSET Units
+  /\ buffered \in SUBSET {OrdinaryUnit}
+  /\ persisted \in SUBSET Units
+  /\ failures \in SUBSET GateIds
+  /\ aggregateResolved \in BOOLEAN
   /\ topLevelFailure \in BOOLEAN
-  /\ report \in Outcomes
+  /\ finished \in BOOLEAN
+  /\ CommandOutcome \in Outcomes
 
 NoStuck == ENABLED Next
 
-\* A partial failure may leave successful seals, but may never be reported as a
-\* successful command after the summary has recorded a failure.
 P5NoFalseSuccess ==
-  (phase = "done" /\ (failed # {} \/ topLevelFailure)) => report = "failure"
+  (finished /\ (failures # {} \/ topLevelFailure)) => CommandOutcome = "failure"
 
-\* Later verification can accept no more gates than this invocation actually
-\* signed. Partial persistence is safe because it is a subset of signed evidence.
 P5VerifiedOnlyIfSigned == persisted \subseteq signed
+
+\* The second artifact can persist only after the first did. This captures the
+\* actual sign/write-per-artifact loop and permits failure between artifacts.
+P5PatternPersistenceIsPrefix == "p2" \in persisted => "p1" \in persisted
 
 =============================================================================

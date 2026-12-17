@@ -1,163 +1,238 @@
 --------------------------- MODULE KeyLifecycle ----------------------------
-EXTENDS FiniteSets, TLC
+EXTENDS FiniteSets, Integers, TLC
 
-\* This module models the policy and private-key facts that determine whether a
-\* gate can still be sealed during loss and rotation. A key is usable only when
-\* it is both authorized by policy and available to a signer. Verification of an
-\* old seal is abstracted by membership in authorized: the implementation looks
-\* up the seal's signer, then verifies with that policy entry's current public key.
-\*
-\* The protections are explicit because the repository commands do not establish
-\* all of them. Pre-enrolled recovery is a custody precondition. ProtectLastSigner
-\* is the command guard needed before team removal. EnforceOldKeyRetirement is the
-\* final step of an add-new-key rotation; without it, the old signer remains able
-\* to create or replay a seal that policy accepts.
+\* This module models the policy entries and available private keys that make
+\* both an ordinary gate and the root gate usable. Addition, code-shaped team
+\* removal, same-slug replacement, key loss, sealing, and rotation completion
+\* are independent bounded operations. Seal verification and gate usability
+\* are derived from policy and key state; actions never assign those outcomes.
 
-CONSTANTS RecoveryPreEnrolled, ProtectLastSigner, EnforceOldKeyRetirement
+CONSTANTS MaxSteps, ContinuousRecovery, ProtectLastSigner, EnforceOldKeyRetirement
 
-ASSUME RecoveryPreEnrolled \in BOOLEAN
+ASSUME MaxSteps \in Nat
+ASSUME MaxSteps > 0
+ASSUME ContinuousRecovery \in BOOLEAN
 ASSUME ProtectLastSigner \in BOOLEAN
 ASSUME EnforceOldKeyRetirement \in BOOLEAN
 
-Keys == {"old", "new", "recovery"}
-NoKey == "none"
+Signers == {"old", "new", "recovery"}
+Keys == {"old-key", "replacement-key", "new-key", "recovery-key"}
+NoKey == "no-key"
 
-VARIABLES phase, authorized, available, sealKey, rotationComplete
+InitialTeam == [signer \in Signers |->
+  CASE signer = "old" -> "old-key"
+    [] signer = "recovery" /\ ContinuousRecovery -> "recovery-key"
+    [] OTHER -> NoKey]
 
-vars == <<phase, authorized, available, sealKey, rotationComplete>>
+InitialGateSigners ==
+  IF ContinuousRecovery THEN {"old", "recovery"} ELSE {"old"}
+InitialRootSigners == InitialGateSigners
 
-\* The new key exists locally so replacement can be prepared before the old key
-\* is retired. Recovery is authorized at the outset only when the stated custody
-\* precondition holds.
+PolicyRevision(teamValue, gateValue, rootValue) == [
+  team |-> teamValue,
+  gateSigners |-> gateValue,
+  rootSigners |-> rootValue
+]
+
+InitialPolicy == PolicyRevision(InitialTeam, InitialGateSigners, InitialRootSigners)
+
+InitialSeal == [signer |-> "old", key |-> "old-key", timestamp |-> 0]
+InitialRootSeal == [
+  signer |-> "old", key |-> "old-key", timestamp |-> 0,
+  policy |-> InitialPolicy
+]
+
+VARIABLES
+  team,
+  gateSigners,
+  rootSigners,
+  availableKeys,
+  sealFiles,
+  rootSeals,
+  clock,
+  rotationComplete,
+  steps
+
+vars == <<
+  team, gateSigners, rootSigners, availableKeys, sealFiles, rootSeals,
+  clock, rotationComplete, steps
+>>
+
 Init ==
-  /\ phase = "ready"
-  /\ authorized = IF RecoveryPreEnrolled
-       THEN {"old", "recovery"}
-       ELSE {"old"}
-  /\ available = IF RecoveryPreEnrolled
-       THEN {"old", "new", "recovery"}
-       ELSE {"old", "new"}
-  /\ sealKey = "old"
+  /\ team = InitialTeam
+  /\ gateSigners = InitialGateSigners
+  /\ rootSigners = InitialRootSigners
+  /\ availableKeys = Keys
+  /\ sealFiles = {InitialSeal}
+  /\ rootSeals = {InitialRootSeal}
+  /\ clock = 0
   /\ rotationComplete = FALSE
+  /\ steps = 0
 
-\* Key loss is environmental, but it is part of the requested lifecycle. The
-\* policy remains unchanged until an authorized recovery key can sign its update.
-LoseOldKey ==
-  /\ phase = "ready"
-  /\ available' = available \ {"old"}
-  /\ phase' = "lost"
-  /\ UNCHANGED <<authorized, sealKey, rotationComplete>>
+UsableSigners(signerSet, teamValue, availableValue) ==
+  {signer \in signerSet :
+    teamValue[signer] # NoKey /\ teamValue[signer] \in availableValue}
 
-\* Recovery removes the lost key from policy and creates a replacement seal with
-\* a key that was already authorized and available before the loss.
-RecoverLostKey ==
-  /\ phase = "lost"
-  /\ "recovery" \in (authorized \cap available)
-  /\ authorized' = (authorized \ {"old"}) \cup {"recovery"}
-  /\ sealKey' = "recovery"
+OrdinaryUsable(teamValue, gateValue, availableValue) ==
+  UsableSigners(gateValue, teamValue, availableValue) # {}
+
+RootUsable(teamValue, rootValue, availableValue) ==
+  UsableSigners(rootValue, teamValue, availableValue) # {}
+
+SealAccepted(seal) ==
+  /\ seal.signer \in gateSigners
+  /\ team[seal.signer] # NoKey
+  /\ seal.key = team[seal.signer]
+
+OldKeyAccepted ==
+  \/ \E signer \in gateSigners : team[signer] = "old-key"
+  \/ \E signer \in rootSigners : team[signer] = "old-key"
+
+CanAct == steps < MaxSteps
+
+\* Adding a replacement identity authorizes it for both modeled gates. This is
+\* the overlap policy edit needed before either old authorization is retired;
+\* it does not claim the team-add command edits rootSigners by itself.
+AddNewSigner ==
+  /\ CanAct
+  /\ team["new"] = NoKey
+  /\ team' = [team EXCEPT !["new"] = "new-key"]
+  /\ gateSigners' = gateSigners \cup {"new"}
+  /\ rootSigners' = rootSigners \cup {"new"}
+  /\ steps' = steps + 1
+  /\ UNCHANGED <<availableKeys, sealFiles, rootSeals, clock, rotationComplete>>
+
+\* Team removal exactly follows the command boundary: the team entry is
+\* deleted, ordinary gate lists are filtered, and rootSigners is untouched.
+\* ProtectLastSigner is a proposed pre-write guard over resulting usability.
+RemoveTeamMember(signer) ==
+  /\ CanAct
+  /\ signer \in Signers
+  /\ team[signer] # NoKey
+  /\ LET nextTeam == [team EXCEPT ![signer] = NoKey]
+         nextGate == gateSigners \ {signer}
+     IN
+       /\ (~ProtectLastSigner \/
+             /\ OrdinaryUsable(nextTeam, nextGate, availableKeys)
+             /\ RootUsable(nextTeam, rootSigners, availableKeys))
+       /\ team' = nextTeam
+       /\ gateSigners' = nextGate
+  /\ steps' = steps + 1
+  /\ UNCHANGED <<rootSigners, availableKeys, sealFiles, rootSeals, clock,
+       rotationComplete>>
+
+\* Same-slug replacement changes the verification key immediately. Existing
+\* old-key seals then fail by key mismatch without an explicit revocation flag.
+ReplaceOldSignerKey ==
+  /\ CanAct
+  /\ team["old"] = "old-key"
+  /\ "replacement-key" \in availableKeys
+  /\ team' = [team EXCEPT !["old"] = "replacement-key"]
+  /\ steps' = steps + 1
+  /\ UNCHANGED <<gateSigners, rootSigners, availableKeys, sealFiles, rootSeals,
+       clock, rotationComplete>>
+
+\* ContinuousRecovery is a predicate on every loss transition, not merely an
+\* initial enrollment fact. Removal and loss may still occur in either order.
+LoseKey(key) ==
+  /\ CanAct
+  /\ key \in availableKeys
+  /\ LET nextAvailable == availableKeys \ {key} IN
+       /\ (~ContinuousRecovery \/
+             /\ OrdinaryUsable(team, gateSigners, nextAvailable)
+             /\ RootUsable(team, rootSigners, nextAvailable))
+       /\ availableKeys' = nextAvailable
+  /\ steps' = steps + 1
+  /\ UNCHANGED <<team, gateSigners, rootSigners, sealFiles, rootSeals, clock,
+       rotationComplete>>
+
+WriteOrdinarySeal(signer) ==
+  /\ CanAct
+  /\ signer \in UsableSigners(gateSigners, team, availableKeys)
+  /\ clock < MaxSteps
+  /\ sealFiles' = sealFiles \cup {
+       [signer |-> signer, key |-> team[signer], timestamp |-> clock + 1]
+     }
+  /\ clock' = clock + 1
+  /\ steps' = steps + 1
+  /\ UNCHANGED <<team, gateSigners, rootSigners, availableKeys, rootSeals,
+       rotationComplete>>
+
+WriteRootSeal(signer) ==
+  /\ CanAct
+  /\ signer \in UsableSigners(rootSigners, team, availableKeys)
+  /\ clock < MaxSteps
+  /\ rootSeals' = rootSeals \cup {
+       [signer |-> signer,
+        key |-> team[signer],
+        timestamp |-> clock + 1,
+        policy |-> PolicyRevision(team, gateSigners, rootSigners)]
+     }
+  /\ clock' = clock + 1
+  /\ steps' = steps + 1
+  /\ UNCHANGED <<team, gateSigners, rootSigners, availableKeys, sealFiles,
+       rotationComplete>>
+
+ReplacementEvidenceExists ==
+  \E seal \in sealFiles :
+    /\ SealAccepted(seal)
+    /\ seal.key \in {"replacement-key", "new-key"}
+
+\* Completion is a lifecycle declaration, not a verification outcome. The
+\* protected form requires new evidence and rejects continued old-key policy
+\* acceptance; the negative configuration removes only the latter guard.
+DeclareRotationComplete ==
+  /\ CanAct
+  /\ ~rotationComplete
+  /\ ReplacementEvidenceExists
+  /\ (~EnforceOldKeyRetirement \/ ~OldKeyAccepted)
   /\ rotationComplete' = TRUE
-  /\ phase' = "done"
-  /\ UNCHANGED available
-
-\* Replacing a public key under the same team slug changes the verification key
-\* immediately. The old signature stops verifying; a new available key can seal.
-ReplaceKeyInPolicy ==
-  /\ phase = "ready"
-  /\ "new" \in available
-  /\ authorized' = (authorized \ {"old"}) \cup {"new"}
-  /\ phase' = "replacement-needs-seal"
-  /\ UNCHANGED <<available, sealKey, rotationComplete>>
-
-SealWithReplacement ==
-  /\ phase = "replacement-needs-seal"
-  /\ "new" \in (authorized \cap available)
-  /\ sealKey' = "new"
-  /\ rotationComplete' = TRUE
-  /\ phase' = "done"
-  /\ UNCHANGED <<authorized, available>>
-
-\* Adding a second team slug is an overlap phase. Both keys are deliberately
-\* accepted until a new seal exists and the old signer is retired.
-AddNewKey ==
-  /\ phase = "ready"
-  /\ "new" \in available
-  /\ authorized' = authorized \cup {"new"}
-  /\ phase' = "overlap"
-  /\ UNCHANGED <<available, sealKey, rotationComplete>>
-
-CompleteAddedKeyRotation ==
-  /\ phase = "overlap"
-  /\ "new" \in (authorized \cap available)
-  /\ sealKey' = "new"
-  /\ authorized' = IF EnforceOldKeyRetirement
-       THEN authorized \ {"old"}
-       ELSE authorized
-  /\ rotationComplete' = TRUE
-  /\ phase' = "done"
-  /\ UNCHANGED available
-
-\* Two ordinary team-remove invocations expose the last-signer boundary. The
-\* first removes recovery; the second is either refused or writes an empty
-\* authorization set, exactly the distinction controlled by ProtectLastSigner.
-RemoveRecoverySigner ==
-  /\ phase = "ready"
-  /\ authorized' = authorized \ {"recovery"}
-  /\ phase' = "one-signer-left"
-  /\ UNCHANGED <<available, sealKey, rotationComplete>>
-
-RemoveOrRefuseLastSigner ==
-  /\ phase = "one-signer-left"
-  /\ IF ProtectLastSigner
-       THEN /\ authorized' = authorized
-            /\ phase' = "done"
-       ELSE /\ authorized' = authorized \ {"old"}
-            /\ phase' = "done"
-  /\ UNCHANGED <<available, sealKey, rotationComplete>>
-
-\* A loss without recovery cannot make progress through policy, but the model
-\* reaches an explicit terminal state so NoStuck remains distinct from P4.
-RecordUnrecoverableLoss ==
-  /\ phase = "lost"
-  /\ "recovery" \notin (authorized \cap available)
-  /\ phase' = "done"
-  /\ UNCHANGED <<authorized, available, sealKey, rotationComplete>>
+  /\ steps' = steps + 1
+  /\ UNCHANGED <<team, gateSigners, rootSigners, availableKeys, sealFiles,
+       rootSeals, clock>>
 
 Finish ==
-  /\ phase = "done"
+  /\ steps = MaxSteps
   /\ UNCHANGED vars
 
 Next ==
-  \/ LoseOldKey
-  \/ RecoverLostKey
-  \/ ReplaceKeyInPolicy
-  \/ SealWithReplacement
-  \/ AddNewKey
-  \/ CompleteAddedKeyRotation
-  \/ RemoveRecoverySigner
-  \/ RemoveOrRefuseLastSigner
-  \/ RecordUnrecoverableLoss
+  \/ AddNewSigner
+  \/ \E signer \in Signers : RemoveTeamMember(signer)
+  \/ ReplaceOldSignerKey
+  \/ \E key \in Keys : LoseKey(key)
+  \/ \E signer \in Signers : WriteOrdinarySeal(signer)
+  \/ \E signer \in Signers : WriteRootSeal(signer)
+  \/ DeclareRotationComplete
   \/ Finish
 
 Spec == Init /\ [][Next]_vars
 
+SealOK(seal) ==
+  /\ seal.signer \in Signers
+  /\ seal.key \in Keys
+  /\ seal.timestamp \in 0..MaxSteps
+
+RootSealOK(seal) ==
+  /\ SealOK(seal)
+  /\ seal.policy.team \in [Signers -> Keys \cup {NoKey}]
+  /\ seal.policy.gateSigners \in SUBSET Signers
+  /\ seal.policy.rootSigners \in SUBSET Signers
+
 TypeOK ==
-  /\ phase \in {
-       "ready", "lost", "replacement-needs-seal", "overlap",
-       "one-signer-left", "done"
-     }
-  /\ authorized \in SUBSET Keys
-  /\ available \in SUBSET Keys
-  /\ sealKey \in Keys \cup {NoKey}
+  /\ team \in [Signers -> Keys \cup {NoKey}]
+  /\ gateSigners \in SUBSET Signers
+  /\ rootSigners \in SUBSET Signers
+  /\ availableKeys \in SUBSET Keys
+  /\ \A seal \in sealFiles : SealOK(seal)
+  /\ \A seal \in rootSeals : RootSealOK(seal)
+  /\ clock \in 0..MaxSteps
   /\ rotationComplete \in BOOLEAN
+  /\ steps \in 0..MaxSteps
 
 NoStuck == ENABLED Next
 
-\* A gate is sealable exactly when at least one authorized private key remains
-\* available. This is stronger than the schema's nonempty string-array check.
-P4EveryGateSealable == authorized \cap available # {}
-
-\* Once rotation is declared complete, verification must no longer authorize
-\* the old key. This covers both replayed old seals and fresh old-key signatures.
-P4RetiredKeyRejected == rotationComplete => "old" \notin authorized
+P4OrdinaryGateSealable == OrdinaryUsable(team, gateSigners, availableKeys)
+P4RootGateSealable == RootUsable(team, rootSigners, availableKeys)
+P4RetiredKeyRejected == rotationComplete => ~OldKeyAccepted
 
 =============================================================================

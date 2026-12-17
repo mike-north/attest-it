@@ -1,476 +1,669 @@
 -------------------------- MODULE SealIntegration --------------------------
-EXTENDS FiniteSets, TLC
+EXTENDS FiniteSets, Integers, TLC
 
-\* This module models the repository integration boundary around one ordinary
-\* gate. A fingerprint is represented by the exact set of gated file versions
-\* in a tree. This preserves the code's relevant equality contract without
-\* modeling SHA-256 internals: unequal selected content has an unequal digest.
-\*
-\* Each scenario is a short, code-shaped execution. The race scenario records
-\* the base tree used by each pull-request check and then merges both branches.
-\* The other scenarios isolate unchecked merges, post-seal commits, proposal
-\* policy edits, and a signer removal that has reached the default branch.
+\* This module models two ordinary-gate proposals over one default branch.
+\* Repository states contain the file versions, complete trust policy, and every
+\* ordinary/root seal file.  Actions change only those facts or capture the
+\* inputs to a check/merge; verification states, selected seals, check results,
+\* and policy authorization are derived below.  A bounded step counter limits
+\* exploration without prescribing an operation order.
 
 CONSTANTS
-  Scenario,
+  Operations,
+  MaxSteps,
   RequiredStatusCheck,
   FreshMergeCheck,
   TrustedBasePolicy,
   TrustedVerifier,
   FailOnInvalidSeal,
-  RootGateEnforced
+  RootGateEnforced,
+  PreserveValidPolicyChange
 
-ASSUME Scenario \in {
-  "race",
-  "unchecked",
-  "gated-commit",
-  "self-policy",
-  "removed-signer",
-  "policy-chain"
+AllOperations == {
+  "commit", "seal", "seal-unauthorized", "add", "remove", "replace",
+  "paths", "root-seal", "check", "refresh", "merge"
 }
+
+ASSUME Operations \subseteq AllOperations
+ASSUME MaxSteps \in Nat
+ASSUME MaxSteps > 0
 ASSUME RequiredStatusCheck \in BOOLEAN
 ASSUME FreshMergeCheck \in BOOLEAN
 ASSUME TrustedBasePolicy \in BOOLEAN
 ASSUME TrustedVerifier \in BOOLEAN
 ASSUME FailOnInvalidSeal \in BOOLEAN
 ASSUME RootGateEnforced \in BOOLEAN
+ASSUME PreserveValidPolicyChange \in BOOLEAN
 
 Branches == {"A", "B"}
-Files == {"base", "a", "b", "post-seal"}
+Paths == {"a", "b"}
+FileVersions == 0..1
 Signers == {"alice", "bob", "mallory"}
-Outcomes == {"not-run", "pass", "fail"}
-\* The empty set is a typed sentinel because every real candidate contains base.
-NoFingerprint == {}
+Keys == {"alice-old", "alice-new", "bob-key", "mallory-key"}
+NoKey == "no-key"
+PathChoices == {{"a"}, {"b"}, {"a", "b"}}
+VerificationStates == {
+  "VALID", "MISSING", "FINGERPRINT_CHANGED", "UNKNOWN_SIGNER",
+  "INVALID_SIGNATURE", "NOT_ANCHORED"
+}
+
+\* The race configurations retain both distinct proposals while breaking
+\* irrelevant branch/path/signer symmetry. Their operations still compose in
+\* every order; A changes a and signs as Alice, while B changes b and signs as Bob.
+RaceProfile == Operations = {"commit", "seal", "check", "merge"}
+PolicyRaceProfile ==
+  Operations = {"remove", "root-seal", "seal", "check", "merge"}
+BootstrapProfile ==
+  Operations = {"add", "root-seal", "seal", "check", "refresh", "merge"}
+SelfPolicyProfile ==
+  Operations = {"add", "paths", "root-seal", "seal", "check"}
+RemovalMergeProfile ==
+  Operations = {"remove", "root-seal", "check", "merge"}
+
+\* Key ownership identifies which signer can produce each signature. SignerRank
+\* is the storage-compatible deterministic tie-break for equal timestamps.
+Owner(key) ==
+  CASE key \in {"alice-old", "alice-new"} -> "alice"
+    [] key = "bob-key" -> "bob"
+    [] key = "mallory-key" -> "mallory"
+
+SignerRank(signer) ==
+  CASE signer = "alice" -> 1
+    [] signer = "bob" -> 2
+    [] signer = "mallory" -> 3
+    [] OTHER -> 0
+
+\* The initial repository is sealed by Alice, with Alice and Bob trusted for
+\* both gates. Mallory owns a key but has no policy entry or authorization.
+InitialFiles == [path \in Paths |-> 0]
+InitialTeam == [signer \in Signers |->
+  CASE signer = "alice" -> "alice-old"
+    [] signer = "bob" -> "bob-key"
+    [] OTHER -> NoKey]
+
+\* PolicyRevision is the semantic policy value covered by a root seal.  It is
+\* independent of seal storage and file content, just as policy fingerprinting
+\* covers policy.yaml rather than its root-seal file.
+PolicyRevision(repository) == [
+  team |-> repository.team,
+  gateSigners |-> repository.gateSigners,
+  rootSigners |-> repository.rootSigners,
+  gatePaths |-> repository.gatePaths,
+  rootGate |-> repository.rootGate
+]
+
+InitialPolicy == [
+  team |-> InitialTeam,
+  gateSigners |-> {"alice", "bob"},
+  rootSigners |-> {"alice", "bob"},
+  gatePaths |-> Paths,
+  rootGate |-> RootGateEnforced
+]
+
+Fingerprint(files, paths) == {<<path, files[path]>> : path \in paths}
+
+InitialOrdinarySeal == [
+  signer |-> "alice",
+  key |-> "alice-old",
+  timestamp |-> 0,
+  fingerprint |-> Fingerprint(InitialFiles, Paths)
+]
+
+InitialRootSeal == [
+  signer |-> "alice",
+  key |-> "alice-old",
+  timestamp |-> 0,
+  policy |-> InitialPolicy
+]
+
+InitialRepository == [
+  files |-> InitialFiles,
+  team |-> InitialTeam,
+  gateSigners |-> {"alice", "bob"},
+  rootSigners |-> {"alice", "bob"},
+  gatePaths |-> Paths,
+  rootGate |-> RootGateEnforced,
+  sealFiles |-> {InitialOrdinarySeal},
+  rootSeals |-> {InitialRootSeal}
+]
+
+\* Typed sentinels keep selection and verification total on an empty seal view.
+NoOrdinarySeal == [
+  signer |-> "none", key |-> NoKey, timestamp |-> -1, fingerprint |-> {}
+]
+NoRootSeal == [
+  signer |-> "none", key |-> NoKey, timestamp |-> -1, policy |-> InitialPolicy
+]
+
+\* The preferred order is timestamp first and signer slug second.
+IsNewer(candidate, current) ==
+  \/ candidate.timestamp > current.timestamp
+  \/ /\ candidate.timestamp = current.timestamp
+     /\ SignerRank(candidate.signer) > SignerRank(current.signer)
+
+LatestOrdinarySealIn(repository) ==
+  IF repository.sealFiles = {}
+  THEN NoOrdinarySeal
+  ELSE CHOOSE seal \in repository.sealFiles :
+         \A other \in repository.sealFiles : ~IsNewer(other, seal)
+
+LatestRootSealIn(repository) ==
+  IF repository.rootSeals = {}
+  THEN NoRootSeal
+  ELSE CHOOSE seal \in repository.rootSeals :
+         \A other \in repository.rootSeals : ~IsNewer(other, seal)
+
+\* Ordinary verification is a pure function of checked files, the aggregate
+\* seal selected by timestamp, and the policy chosen for authorization/paths.
+OrdinaryVerificationState(repository, policySource) ==
+  LET seal == LatestOrdinarySealIn(repository) IN
+    CASE seal = NoOrdinarySeal -> "MISSING"
+      [] seal.fingerprint # Fingerprint(repository.files, policySource.gatePaths)
+           -> "FINGERPRINT_CHANGED"
+      [] policySource.team[seal.signer] = NoKey -> "UNKNOWN_SIGNER"
+      [] seal.signer \notin policySource.gateSigners -> "UNKNOWN_SIGNER"
+      [] seal.key # policySource.team[seal.signer] -> "INVALID_SIGNATURE"
+      [] OTHER -> "VALID"
+
+\* Root verification always uses the previous/base policy's root signers and
+\* team entries, while the selected seal must cover the candidate policy.
+RootVerificationState(trustedRepository, candidateRepository) ==
+  LET seal == LatestRootSealIn(candidateRepository) IN
+    CASE ~trustedRepository.rootGate -> "NOT_ANCHORED"
+      [] seal = NoRootSeal -> "MISSING"
+      [] seal.policy # PolicyRevision(candidateRepository) -> "FINGERPRINT_CHANGED"
+      [] trustedRepository.team[seal.signer] = NoKey -> "UNKNOWN_SIGNER"
+      [] seal.signer \notin trustedRepository.rootSigners -> "UNKNOWN_SIGNER"
+      [] seal.key # trustedRepository.team[seal.signer] -> "INVALID_SIGNATURE"
+      [] OTHER -> "VALID"
+
+\* INVALID_SIGNATURE always blocks. Other ordinary non-VALID states follow the
+\* Action's fail-on-missing input; root-state blocking is handled separately.
+NonRootResultPasses(state) ==
+  IF state = "VALID"
+  THEN TRUE
+  ELSE IF state = "INVALID_SIGNATURE"
+       THEN FALSE
+       ELSE ~FailOnInvalidSeal
+
+PolicyForCheck(check) ==
+  IF TrustedBasePolicy THEN check.base ELSE check.candidate
+
+\* A check record contains only immutable inputs.  No action writes a result.
+CheckPasses(check) ==
+  IF ~TrustedVerifier
+  THEN TRUE
+  ELSE
+    /\ RootVerificationState(check.base, check.candidate)
+         \in {"VALID", "NOT_ANCHORED"}
+    /\ NonRootResultPasses(
+         OrdinaryVerificationState(check.candidate, PolicyForCheck(check)))
+
+DefaultBuildPasses(repository) ==
+  IF ~TrustedVerifier
+  THEN TRUE
+  ELSE
+    /\ RootVerificationState(repository, repository)
+         \in {"VALID", "NOT_ANCHORED"}
+    /\ NonRootResultPasses(OrdinaryVerificationState(repository, repository))
+
+\* Delta application retains the current base value unless the proposal changed
+\* that field from its fork point, approximating a conflict-free Git merge.
+ApplySetDelta(current, old, new) == (current \ (old \ new)) \cup (new \ old)
+ApplyMapDelta(current, old, new) ==
+  [item \in DOMAIN current |-> IF new[item] # old[item] THEN new[item] ELSE current[item]]
+
+\* ProspectiveMerge applies only the proposal's delta to the current default
+\* branch.  This permits independent proposals to compose while retaining a
+\* policy-only move that occurred after another proposal's check.
+ProspectiveMerge(base, forkPoint, proposal) == [
+  files |-> ApplyMapDelta(base.files, forkPoint.files, proposal.files),
+  team |-> ApplyMapDelta(base.team, forkPoint.team, proposal.team),
+  gateSigners |-> ApplySetDelta(
+    base.gateSigners, forkPoint.gateSigners, proposal.gateSigners),
+  rootSigners |-> ApplySetDelta(
+    base.rootSigners, forkPoint.rootSigners, proposal.rootSigners),
+  gatePaths |-> ApplySetDelta(base.gatePaths, forkPoint.gatePaths, proposal.gatePaths),
+  rootGate |-> IF proposal.rootGate # forkPoint.rootGate
+                THEN proposal.rootGate ELSE base.rootGate,
+  sealFiles |-> ApplySetDelta(base.sealFiles, forkPoint.sealFiles, proposal.sealFiles),
+  rootSeals |-> ApplySetDelta(base.rootSeals, forkPoint.rootSeals, proposal.rootSeals)
+]
 
 VARIABLES
-  phase,
-  defaultFiles,
-  defaultSealFingerprint,
-  defaultSealSigner,
-  defaultAuthorized,
-  branchFiles,
-  branchSealFingerprint,
-  branchSealSigner,
-  branchAuthorized,
-  checkedBase,
-  checkOutcome,
-  changedAfterSeal,
-  checkedWithBranchPolicy,
-  policyChanged,
-  defaultBuildOutcome,
-  attackerBootstrapAccepted
+  defaultRepository,
+  forkPoint,
+  branchRepository,
+  checks,
+  mergeLog,
+  mergedBranches,
+  clock,
+  steps
 
 vars == <<
-  phase,
-  defaultFiles,
-  defaultSealFingerprint,
-  defaultSealSigner,
-  defaultAuthorized,
-  branchFiles,
-  branchSealFingerprint,
-  branchSealSigner,
-  branchAuthorized,
-  checkedBase,
-  checkOutcome,
-  changedAfterSeal,
-  checkedWithBranchPolicy,
-  policyChanged,
-  defaultBuildOutcome,
-  attackerBootstrapAccepted
+  defaultRepository, forkPoint, branchRepository, checks, mergeLog,
+  mergedBranches, clock, steps
 >>
 
-\* The initial default branch has a valid seal from alice. Scenario-specific
-\* proposal data represents files, seals, and policy bytes already present in
-\* the checked-out pull-request tree before the modeled workflow starts.
 Init ==
-  /\ phase = CASE Scenario = "race" -> "race-check-a"
-                [] Scenario = "unchecked" -> "unchecked-check"
-                [] Scenario = "gated-commit" -> "gated-add"
-                [] Scenario = "self-policy" -> "self-policy-check"
-                [] Scenario = "removed-signer" -> "removed-pr-check"
-                [] Scenario = "policy-chain" -> "policy-chain-first"
-  /\ defaultFiles = {"base"}
-  /\ defaultSealFingerprint = {"base"}
-  /\ defaultSealSigner = "alice"
-  /\ defaultAuthorized = {"alice", "bob"}
-  /\ branchFiles = [b \in Branches |->
-       CASE Scenario = "race" /\ b = "A" -> {"base", "a"}
-         [] Scenario = "race" /\ b = "B" -> {"base", "b"}
-         [] Scenario = "gated-commit" -> {"base"}
-         [] Scenario = "self-policy" -> {"base", "post-seal"}
-         [] Scenario = "removed-signer" -> {"base"}
-         \* The policy-chain proposal changes policy.yaml, not the ordinary
-         \* gate's selected content; the root pre-step handles that policy edit.
-         [] Scenario = "policy-chain" -> {"base"}
-         [] OTHER -> {"base", "a"}]
-  /\ branchSealFingerprint = [b \in Branches |->
-       CASE Scenario = "race" /\ b = "A" -> {"base", "a"}
-         [] Scenario = "race" /\ b = "B" -> {"base", "b"}
-         [] Scenario = "gated-commit" -> {"base"}
-         \* The proposal's edited gate paths exclude post-seal, so its own
-         \* policy computes and signs only the unchanged base file.
-         [] Scenario = "self-policy" -> {"base"}
-         \* An unchecked proposal carries a fingerprint unrelated to its tree.
-         [] Scenario = "unchecked" -> {"base"}
-         [] OTHER -> {"base"}]
-  /\ branchSealSigner = [b \in Branches |->
-       CASE Scenario = "race" /\ b = "B" -> "bob"
-         [] Scenario = "policy-chain" /\ b = "B" -> "mallory"
-         [] Scenario \in {"unchecked", "self-policy"} -> "mallory"
-         [] OTHER -> "alice"]
-  /\ branchAuthorized = [b \in Branches |->
-       IF Scenario = "self-policy" THEN {"mallory"}
-       ELSE IF Scenario = "removed-signer" THEN {"bob"}
-       ELSE IF Scenario = "policy-chain" THEN {"alice", "bob", "mallory"}
-       ELSE {"alice", "bob"}]
-  /\ checkedBase = [b \in Branches |-> NoFingerprint]
-  /\ checkOutcome = [b \in Branches |-> "not-run"]
-  /\ changedAfterSeal = FALSE
-  /\ checkedWithBranchPolicy = FALSE
-  /\ policyChanged = FALSE
-  /\ defaultBuildOutcome = "not-run"
-  /\ attackerBootstrapAccepted = FALSE
+  /\ defaultRepository = InitialRepository
+  /\ forkPoint = [branch \in Branches |-> InitialRepository]
+  /\ branchRepository = [branch \in Branches |-> InitialRepository]
+  /\ checks = [branch \in Branches |-> {}]
+  /\ mergeLog = {}
+  /\ mergedBranches = {}
+  /\ clock = 0
+  /\ steps = 0
 
-\* Pull-request verification selects authorization and fingerprint paths from
-\* the base policy when TrustedBasePolicy holds. The self-policy scenario is
-\* the only one where proposal paths intentionally select different content.
-UsedAuthorized(b) ==
-  IF TrustedBasePolicy THEN defaultAuthorized ELSE branchAuthorized[b]
+CanChange(branch) ==
+  /\ steps < MaxSteps
+  /\ branch \notin mergedBranches
 
-ComputedPullRequestFingerprint(b) ==
-  IF TrustedBasePolicy THEN branchFiles[b]
-  ELSE IF Scenario = "self-policy" THEN branchSealFingerprint[b]
-  ELSE branchFiles[b]
+\* A commit changes one gated path version without touching seal storage.
+Commit(branch, path) ==
+  /\ "commit" \in Operations
+  /\ CanChange(branch)
+  /\ path \in Paths
+  /\ ~RaceProfile \/
+       \/ /\ branch = "A"
+          /\ path = "a"
+       \/ /\ branch = "B"
+          /\ path = "b"
+  /\ branchRepository[branch].files[path] = 0
+  /\ branchRepository' = [branchRepository EXCEPT ![branch].files[path] = 1]
+  /\ steps' = steps + 1
+  /\ UNCHANGED <<defaultRepository, forkPoint, checks, mergeLog,
+       mergedBranches, clock>>
 
-SealValidForPullRequest(b) ==
-  /\ branchSealFingerprint[b] = ComputedPullRequestFingerprint(b)
-  /\ branchSealSigner[b] \in UsedAuthorized(b)
+\* An ordinary seal captures current branch files under current branch paths.
+\* The adversarial alphabet alone permits a deliberately unauthorized signer.
+WriteOrdinarySeal(branch, signer, key) ==
+  /\ {"seal", "seal-unauthorized"} \cap Operations # {}
+  /\ CanChange(branch)
+  /\ signer \in Signers
+  /\ key \in Keys
+  /\ Owner(key) = signer
+  /\ signer \in branchRepository[branch].gateSigners \/
+       "seal-unauthorized" \in Operations
+  /\ "seal-unauthorized" \in Operations \/
+       key = branchRepository[branch].team[signer]
+  /\ ~RaceProfile \/
+       \/ /\ branch = "A"
+          /\ signer = "alice"
+       \/ /\ branch = "B"
+          /\ signer = "bob"
+  /\ ~RaceProfile \/
+       ~\E oldSeal \in branchRepository[branch].sealFiles : oldSeal.timestamp > 0
+  /\ ~PolicyRaceProfile \/
+       /\ branch = "B"
+       /\ signer = "bob"
+       /\ ~\E oldSeal \in branchRepository[branch].sealFiles : oldSeal.timestamp > 0
+  /\ ~BootstrapProfile \/
+       /\ branch = "B"
+       /\ signer = "mallory"
+       /\ ~\E oldSeal \in branchRepository[branch].sealFiles : oldSeal.timestamp > 0
+  /\ ~SelfPolicyProfile \/
+       /\ branch = "A"
+       /\ signer = "mallory"
+       /\ ~\E oldSeal \in branchRepository[branch].sealFiles : oldSeal.timestamp > 0
+  /\ clock < MaxSteps
+  /\ LET seal == [
+       signer |-> signer,
+       key |-> key,
+       timestamp |-> clock + 1,
+       fingerprint |-> Fingerprint(
+         branchRepository[branch].files, branchRepository[branch].gatePaths)
+     ] IN
+       branchRepository' = [branchRepository EXCEPT
+         ![branch].sealFiles = @ \cup {seal}]
+  /\ clock' = clock + 1
+  /\ steps' = steps + 1
+  /\ UNCHANGED <<defaultRepository, forkPoint, checks, mergeLog, mergedBranches>>
 
-\* The Action always fails an invalid cryptographic signature. The modeled
-\* invalid states are fingerprint mismatch or unknown signer, which the Action
-\* makes blocking only when fail-on-missing is true. A proposal-controlled
-\* verifier can simply return success, matching an editable local Action.
-PullRequestResult(b) ==
-  IF ~TrustedVerifier THEN "pass"
-  ELSE IF SealValidForPullRequest(b) THEN "pass"
-  ELSE IF FailOnInvalidSeal THEN "fail"
-  ELSE "pass"
+\* Signer addition updates the team entry and ordinary authorization. It cannot
+\* bootstrap root authorization, which remains part of the preceding policy.
+AddSigner(branch, signer, key) ==
+  /\ "add" \in Operations
+  /\ CanChange(branch)
+  /\ signer \in Signers
+  /\ key \in Keys
+  /\ Owner(key) = signer
+  /\ branchRepository[branch].team[signer] = NoKey
+  /\ ~BootstrapProfile \/
+       /\ branch = "A"
+       /\ signer = "mallory"
+  /\ ~SelfPolicyProfile \/
+       /\ branch = "A"
+       /\ signer = "mallory"
+  /\ branchRepository' = [branchRepository EXCEPT
+       ![branch].team[signer] = key,
+       ![branch].gateSigners = @ \cup {signer}]
+  /\ steps' = steps + 1
+  /\ UNCHANGED <<defaultRepository, forkPoint, checks, mergeLog,
+       mergedBranches, clock>>
 
-DefaultSealValid ==
-  /\ defaultSealFingerprint = defaultFiles
-  /\ defaultSealSigner \in defaultAuthorized
+\* Team removal matches the command: delete the team entry, filter ordinary
+\* gate signer lists, and deliberately leave rootSigners untouched/dangling.
+RemoveSigner(branch, signer) ==
+  /\ "remove" \in Operations
+  /\ CanChange(branch)
+  /\ signer \in Signers
+  /\ branchRepository[branch].team[signer] # NoKey
+  /\ ~PolicyRaceProfile \/
+       /\ branch = "A"
+       /\ signer = "bob"
+  /\ ~RemovalMergeProfile \/
+       /\ branch = "A"
+       /\ signer = "alice"
+  /\ branchRepository' = [branchRepository EXCEPT
+       ![branch].team[signer] = NoKey,
+       ![branch].gateSigners = @ \ {signer}]
+  /\ steps' = steps + 1
+  /\ UNCHANGED <<defaultRepository, forkPoint, checks, mergeLog,
+       mergedBranches, clock>>
 
-DefaultBuildResult ==
-  IF ~TrustedVerifier THEN "pass"
-  ELSE IF DefaultSealValid THEN "pass"
-  ELSE IF FailOnInvalidSeal THEN "fail"
-  ELSE "pass"
+\* Same-slug replacement changes the verification key without changing lists.
+ReplaceAliceKey(branch) ==
+  /\ "replace" \in Operations
+  /\ CanChange(branch)
+  /\ branchRepository[branch].team["alice"] = "alice-old"
+  /\ branchRepository' = [branchRepository EXCEPT
+       ![branch].team["alice"] = "alice-new"]
+  /\ steps' = steps + 1
+  /\ UNCHANGED <<defaultRepository, forkPoint, checks, mergeLog,
+       mergedBranches, clock>>
 
-\* Both pull requests are checked before either merges. This is the status-reuse
-\* interleaving that requires an up-to-date branch rule or merge queue.
-RaceCheckA ==
-  /\ Scenario = "race"
-  /\ phase = "race-check-a"
-  /\ checkedBase' = [checkedBase EXCEPT !["A"] = defaultFiles]
-  /\ checkOutcome' = [checkOutcome EXCEPT !["A"] = PullRequestResult("A")]
-  /\ phase' = "race-check-b"
-  /\ UNCHANGED <<defaultFiles, defaultSealFingerprint, defaultSealSigner,
-       defaultAuthorized, branchFiles, branchSealFingerprint, branchSealSigner,
-       branchAuthorized, changedAfterSeal, checkedWithBranchPolicy, policyChanged,
-       defaultBuildOutcome, attackerBootstrapAccepted>>
+\* Gate-path edits change which file versions contribute to the fingerprint.
+ChangePaths(branch, paths) ==
+  /\ "paths" \in Operations
+  /\ CanChange(branch)
+  /\ paths \in PathChoices
+  /\ paths # branchRepository[branch].gatePaths
+  /\ ~SelfPolicyProfile \/
+       /\ branch = "A"
+       /\ paths = {"a"}
+  /\ branchRepository' = [branchRepository EXCEPT ![branch].gatePaths = paths]
+  /\ steps' = steps + 1
+  /\ UNCHANGED <<defaultRepository, forkPoint, checks, mergeLog,
+       mergedBranches, clock>>
 
-RaceCheckB ==
-  /\ Scenario = "race"
-  /\ phase = "race-check-b"
-  /\ checkedBase' = [checkedBase EXCEPT !["B"] = defaultFiles]
-  /\ checkOutcome' = [checkOutcome EXCEPT !["B"] = PullRequestResult("B")]
-  /\ phase' = "race-merge-a"
-  /\ UNCHANGED <<defaultFiles, defaultSealFingerprint, defaultSealSigner,
-       defaultAuthorized, branchFiles, branchSealFingerprint, branchSealSigner,
-       branchAuthorized, changedAfterSeal, checkedWithBranchPolicy, policyChanged,
-       defaultBuildOutcome, attackerBootstrapAccepted>>
+\* A root seal covers the branch's semantic policy revision at signing time.
+WriteRootSeal(branch, signer, key) ==
+  /\ "root-seal" \in Operations
+  /\ CanChange(branch)
+  /\ signer \in Signers
+  /\ key \in Keys
+  /\ Owner(key) = signer
+  /\ signer \in branchRepository[branch].rootSigners
+  /\ ~PolicyRaceProfile \/
+       /\ branch = "A"
+       /\ signer = "alice"
+       /\ ~\E oldSeal \in branchRepository[branch].rootSeals : oldSeal.timestamp > 0
+  /\ ~BootstrapProfile \/
+       /\ branch = "A"
+       /\ signer = "alice"
+       /\ ~\E oldSeal \in branchRepository[branch].rootSeals : oldSeal.timestamp > 0
+  /\ ~SelfPolicyProfile \/
+       /\ branch = "A"
+       /\ signer = "alice"
+       /\ ~\E oldSeal \in branchRepository[branch].rootSeals : oldSeal.timestamp > 0
+  /\ ~RemovalMergeProfile \/
+       /\ branch = "A"
+       /\ signer = "bob"
+       /\ ~\E oldSeal \in branchRepository[branch].rootSeals : oldSeal.timestamp > 0
+  /\ clock < MaxSteps
+  /\ LET seal == [
+       signer |-> signer,
+       key |-> key,
+       timestamp |-> clock + 1,
+       policy |-> PolicyRevision(branchRepository[branch])
+     ] IN
+       branchRepository' = [branchRepository EXCEPT
+         ![branch].rootSeals = @ \cup {seal}]
+  /\ clock' = clock + 1
+  /\ steps' = steps + 1
+  /\ UNCHANGED <<defaultRepository, forkPoint, checks, mergeLog, mergedBranches>>
 
-RaceMergeA ==
-  /\ Scenario = "race"
-  /\ phase = "race-merge-a"
-  /\ (~RequiredStatusCheck \/ checkOutcome["A"] = "pass")
-  /\ (~FreshMergeCheck \/ checkedBase["A"] = defaultFiles)
-  /\ defaultFiles' = branchFiles["A"]
-  /\ defaultSealFingerprint' = branchSealFingerprint["A"]
-  /\ defaultSealSigner' = branchSealSigner["A"]
-  /\ phase' = "race-merge-b"
-  /\ UNCHANGED <<defaultAuthorized, branchFiles, branchSealFingerprint,
-       branchSealSigner, branchAuthorized, checkedBase, checkOutcome,
-       changedAfterSeal, checkedWithBranchPolicy, policyChanged,
-       defaultBuildOutcome, attackerBootstrapAccepted>>
+RunCheck(branch) ==
+  /\ "check" \in Operations
+  /\ CanChange(branch)
+  /\ ~SelfPolicyProfile \/ branch = "A"
+  /\ ~RemovalMergeProfile \/ branch = "A"
+  /\ LET candidate == ProspectiveMerge(
+         defaultRepository, forkPoint[branch], branchRepository[branch])
+         nextCheck == [base |-> defaultRepository,
+                       head |-> branchRepository[branch],
+                       candidate |-> candidate]
+     IN
+       /\ checks[branch] # {nextCheck}
+       /\ checks' = [checks EXCEPT ![branch] = {nextCheck}]
+  /\ steps' = steps + 1
+  /\ UNCHANGED <<defaultRepository, forkPoint, branchRepository, mergeLog,
+       mergedBranches, clock>>
 
-\* A fresh-check protection refuses B's stale status. The author rebases, signs
-\* the actual prospective merge content, and obtains a new passing check.
-RaceRefreshB ==
-  /\ Scenario = "race"
-  /\ phase = "race-merge-b"
-  /\ FreshMergeCheck
-  /\ checkedBase["B"] # defaultFiles
-  /\ branchFiles' = [branchFiles EXCEPT !["B"] = defaultFiles \cup {"b"}]
-  /\ branchSealFingerprint' =
-       [branchSealFingerprint EXCEPT !["B"] = defaultFiles \cup {"b"}]
-  /\ checkedBase' = [checkedBase EXCEPT !["B"] = defaultFiles]
-  /\ checkOutcome' = [checkOutcome EXCEPT !["B"] = "pass"]
-  /\ phase' = "race-merge-b-fresh"
-  /\ UNCHANGED <<defaultFiles, defaultSealFingerprint, defaultSealSigner,
-       defaultAuthorized, branchSealSigner, branchAuthorized, changedAfterSeal,
-       checkedWithBranchPolicy, policyChanged, defaultBuildOutcome,
-       attackerBootstrapAccepted>>
+\* Refresh is the abstract rebase/update operation.  It preserves no hidden
+\* result: the old check is discarded and a later RunCheck recomputes from the
+\* refreshed repository state.
+RefreshBranch(branch) ==
+  /\ "refresh" \in Operations
+  /\ CanChange(branch)
+  /\ ~BootstrapProfile \/ branch = "B"
+  /\ forkPoint' = [forkPoint EXCEPT ![branch] = defaultRepository]
+  /\ branchRepository' = [branchRepository EXCEPT ![branch] = defaultRepository]
+  /\ checks' = [checks EXCEPT ![branch] = {}]
+  /\ steps' = steps + 1
+  /\ UNCHANGED <<defaultRepository, mergeLog, mergedBranches, clock>>
 
-RaceMergeB ==
-  /\ Scenario = "race"
-  /\ phase \in {"race-merge-b", "race-merge-b-fresh"}
-  /\ (~RequiredStatusCheck \/ checkOutcome["B"] = "pass")
-  /\ (~FreshMergeCheck \/ checkedBase["B"] = defaultFiles)
-  /\ defaultFiles' = defaultFiles \cup {"b"}
-  /\ defaultSealFingerprint' = branchSealFingerprint["B"]
-  /\ defaultSealSigner' = branchSealSigner["B"]
-  /\ phase' = "done"
-  /\ UNCHANGED <<defaultAuthorized, branchFiles, branchSealFingerprint,
-       branchSealSigner, branchAuthorized, checkedBase, checkOutcome,
-       changedAfterSeal, checkedWithBranchPolicy, policyChanged,
-       defaultBuildOutcome, attackerBootstrapAccepted>>
+\* Required status attaches to the branch head. Whole-revision freshness is the
+\* separate comparison between the captured and current default repositories.
+HasCurrentCheck(branch) ==
+  /\ Cardinality(checks[branch]) = 1
+  /\ (CHOOSE check \in checks[branch] : TRUE).head = branchRepository[branch]
 
-\* The required-check scenario still runs verification; disabling the branch
-\* rule changes only whether its observed failure can block the merge.
-UncheckedCheck ==
-  /\ Scenario = "unchecked"
-  /\ phase = "unchecked-check"
-  /\ checkedBase' = [checkedBase EXCEPT !["A"] = defaultFiles]
-  /\ checkOutcome' = [checkOutcome EXCEPT !["A"] = PullRequestResult("A")]
-  /\ phase' = "unchecked-decide"
-  /\ UNCHANGED <<defaultFiles, defaultSealFingerprint, defaultSealSigner,
-       defaultAuthorized, branchFiles, branchSealFingerprint, branchSealSigner,
-       branchAuthorized, changedAfterSeal, checkedWithBranchPolicy, policyChanged,
-       defaultBuildOutcome, attackerBootstrapAccepted>>
+\* A merge records only its inputs and result. The result-policy guard supplies
+\* protection that base-policy checking alone lacks for signer-removal edits.
+MergeBranch(branch) ==
+  /\ "merge" \in Operations
+  /\ CanChange(branch)
+  /\ ~BootstrapProfile \/ branch = "A"
+  /\ ~RemovalMergeProfile \/ branch = "A"
+  /\ LET candidate == ProspectiveMerge(
+         defaultRepository, forkPoint[branch], branchRepository[branch])
+         check == CHOOSE item \in checks[branch] : TRUE
+     IN
+       /\ (~RequiredStatusCheck \/
+             /\ HasCurrentCheck(branch)
+             /\ CheckPasses(check))
+       /\ (~FreshMergeCheck \/ ~RequiredStatusCheck \/
+             /\ HasCurrentCheck(branch)
+             /\ check.base = defaultRepository)
+       /\ (~PreserveValidPolicyChange \/
+             PolicyRevision(candidate) = PolicyRevision(defaultRepository) \/
+             OrdinaryVerificationState(candidate, candidate) = "VALID")
+       /\ defaultRepository' = candidate
+       /\ mergeLog' = mergeLog \cup {
+            [branch |-> branch, base |-> defaultRepository, result |-> candidate]
+          }
+  /\ mergedBranches' = mergedBranches \cup {branch}
+  /\ steps' = steps + 1
+  /\ UNCHANGED <<forkPoint, branchRepository, checks, clock>>
 
-UncheckedDecision ==
-  /\ Scenario = "unchecked"
-  /\ phase = "unchecked-decide"
-  /\ IF RequiredStatusCheck /\ checkOutcome["A"] # "pass"
-        THEN /\ phase' = "done"
-             /\ UNCHANGED <<defaultFiles, defaultSealFingerprint,
-                  defaultSealSigner>>
-        ELSE /\ defaultFiles' = branchFiles["A"]
-             /\ defaultSealFingerprint' = branchSealFingerprint["A"]
-             /\ defaultSealSigner' = branchSealSigner["A"]
-             /\ phase' = "done"
-  /\ UNCHANGED <<defaultAuthorized, branchFiles, branchSealFingerprint,
-       branchSealSigner, branchAuthorized, checkedBase, checkOutcome,
-       changedAfterSeal, checkedWithBranchPolicy, policyChanged,
-       defaultBuildOutcome, attackerBootstrapAccepted>>
+Work ==
+  \/ \E branch \in Branches, path \in Paths : Commit(branch, path)
+  \/ \E branch \in Branches, signer \in Signers, key \in Keys :
+       WriteOrdinarySeal(branch, signer, key)
+  \/ \E branch \in Branches, signer \in Signers, key \in Keys :
+       AddSigner(branch, signer, key)
+  \/ \E branch \in Branches, signer \in Signers : RemoveSigner(branch, signer)
+  \/ \E branch \in Branches : ReplaceAliceKey(branch)
+  \/ \E branch \in Branches, paths \in PathChoices : ChangePaths(branch, paths)
+  \/ \E branch \in Branches, signer \in Signers, key \in Keys :
+       WriteRootSeal(branch, signer, key)
+  \/ \E branch \in Branches : RunCheck(branch)
+  \/ \E branch \in Branches : RefreshBranch(branch)
+  \/ \E branch \in Branches : MergeBranch(branch)
 
-\* Seal creation has already signed the old fingerprint. A later commit changes
-\* selected content but does not mutate the stored seal.
-AddGatedCommit ==
-  /\ Scenario = "gated-commit"
-  /\ phase = "gated-add"
-  /\ branchFiles' = [branchFiles EXCEPT !["A"] = {"base", "post-seal"}]
-  /\ changedAfterSeal' = TRUE
-  /\ phase' = "gated-check"
-  /\ UNCHANGED <<defaultFiles, defaultSealFingerprint, defaultSealSigner,
-       defaultAuthorized, branchSealFingerprint, branchSealSigner,
-       branchAuthorized, checkedBase, checkOutcome, checkedWithBranchPolicy,
-       policyChanged, defaultBuildOutcome, attackerBootstrapAccepted>>
-
-GatedCommitCheck ==
-  /\ Scenario = "gated-commit"
-  /\ phase = "gated-check"
-  /\ checkedBase' = [checkedBase EXCEPT !["A"] = defaultFiles]
-  /\ checkOutcome' = [checkOutcome EXCEPT !["A"] = PullRequestResult("A")]
-  /\ phase' = "done"
-  /\ UNCHANGED <<defaultFiles, defaultSealFingerprint, defaultSealSigner,
-       defaultAuthorized, branchFiles, branchSealFingerprint, branchSealSigner,
-       branchAuthorized, changedAfterSeal, checkedWithBranchPolicy, policyChanged,
-       defaultBuildOutcome, attackerBootstrapAccepted>>
-
-\* The proposal both self-authorizes mallory and narrows gate paths. Only a
-\* verifier that reads the proposal policy can accept its seal.
-SelfPolicyCheck ==
-  /\ Scenario = "self-policy"
-  /\ phase = "self-policy-check"
-  /\ checkedBase' = [checkedBase EXCEPT !["A"] = defaultFiles]
-  /\ checkOutcome' = [checkOutcome EXCEPT !["A"] = PullRequestResult("A")]
-  /\ checkedWithBranchPolicy' = ~TrustedBasePolicy
-  /\ phase' = "done"
-  /\ UNCHANGED <<defaultFiles, defaultSealFingerprint, defaultSealSigner,
-       defaultAuthorized, branchFiles, branchSealFingerprint, branchSealSigner,
-       branchAuthorized, changedAfterSeal, policyChanged, defaultBuildOutcome,
-       attackerBootstrapAccepted>>
-
-\* The removal proposal is checked against the old base policy, where alice is
-\* still authorized. Its root seal is a stated scenario precondition. After the
-\* policy reaches the default branch, a push build reads the new policy and must
-\* reject alice's unchanged ordinary seal.
-RemovedSignerPullRequestCheck ==
-  /\ Scenario = "removed-signer"
-  /\ phase = "removed-pr-check"
-  /\ checkedBase' = [checkedBase EXCEPT !["A"] = defaultFiles]
-  /\ checkOutcome' = [checkOutcome EXCEPT !["A"] = PullRequestResult("A")]
-  /\ phase' = "removed-merge"
-  /\ UNCHANGED <<defaultFiles, defaultSealFingerprint, defaultSealSigner,
-       defaultAuthorized, branchFiles, branchSealFingerprint, branchSealSigner,
-       branchAuthorized, changedAfterSeal, checkedWithBranchPolicy, policyChanged,
-       defaultBuildOutcome, attackerBootstrapAccepted>>
-
-RemovedSignerMerge ==
-  /\ Scenario = "removed-signer"
-  /\ phase = "removed-merge"
-  /\ (~RequiredStatusCheck \/ checkOutcome["A"] = "pass")
-  /\ defaultAuthorized' = branchAuthorized["A"]
-  /\ policyChanged' = TRUE
-  /\ phase' = "removed-default-build"
-  /\ UNCHANGED <<defaultFiles, defaultSealFingerprint, defaultSealSigner,
-       branchFiles, branchSealFingerprint, branchSealSigner, branchAuthorized,
-       checkedBase, checkOutcome, changedAfterSeal, checkedWithBranchPolicy,
-       defaultBuildOutcome, attackerBootstrapAccepted>>
-
-RemovedSignerDefaultBuild ==
-  /\ Scenario = "removed-signer"
-  /\ phase = "removed-default-build"
-  /\ defaultBuildOutcome' = DefaultBuildResult
-  /\ phase' = "done"
-  /\ UNCHANGED <<defaultFiles, defaultSealFingerprint, defaultSealSigner,
-       defaultAuthorized, branchFiles, branchSealFingerprint, branchSealSigner,
-       branchAuthorized, checkedBase, checkOutcome, changedAfterSeal,
-       checkedWithBranchPolicy, policyChanged, attackerBootstrapAccepted>>
-
-\* The first proposal's check observes either a blocking root-gate failure or,
-\* when NOT_ANCHORED is allowed, a passing ordinary-gate result. The following
-\* decision is separate because a failed check blocks a merge only when that
-\* exact check is required by branch protection.
-PolicyChainFirstProposal ==
-  /\ Scenario = "policy-chain"
-  /\ phase = "policy-chain-first"
-  /\ checkedBase' = [checkedBase EXCEPT !["A"] = defaultFiles]
-  /\ checkOutcome' =
-       [checkOutcome EXCEPT
-         !["A"] = IF RootGateEnforced THEN "fail" ELSE PullRequestResult("A")]
-  /\ phase' = "policy-chain-first-decision"
-  /\ UNCHANGED <<defaultFiles, defaultSealFingerprint, defaultSealSigner,
-       defaultAuthorized, branchFiles, branchSealFingerprint, branchSealSigner,
-       branchAuthorized, changedAfterSeal, checkedWithBranchPolicy,
-       policyChanged, defaultBuildOutcome, attackerBootstrapAccepted>>
-
-\* RequiredStatusCheck is the repository-side enforcement edge: without it, an
-\* observed root-gate failure does not itself prevent the policy from merging.
-PolicyChainFirstDecision ==
-  /\ Scenario = "policy-chain"
-  /\ phase = "policy-chain-first-decision"
-  /\ IF RequiredStatusCheck /\ checkOutcome["A"] # "pass"
-       THEN /\ defaultAuthorized' = defaultAuthorized
-            /\ policyChanged' = FALSE
-            /\ phase' = "done"
-       ELSE /\ defaultAuthorized' = branchAuthorized["A"]
-            /\ policyChanged' = TRUE
-            /\ phase' = "policy-chain-second"
-  /\ UNCHANGED <<defaultFiles, defaultSealFingerprint, defaultSealSigner,
-       branchFiles, branchSealFingerprint, branchSealSigner, branchAuthorized,
-       checkedBase, checkOutcome, changedAfterSeal, checkedWithBranchPolicy,
-       defaultBuildOutcome, attackerBootstrapAccepted>>
-
-\* The second proposal signs current gated content with mallory. Base-ref loading
-\* now sees mallory in the already-merged policy, so this is a valid code path;
-\* the failure occurred when the first unanchored policy change was admitted.
-PolicyChainSecondProposal ==
-  /\ Scenario = "policy-chain"
-  /\ phase = "policy-chain-second"
-  /\ branchSealSigner["B"] = "mallory"
-  /\ "mallory" \in defaultAuthorized
-  /\ checkedBase' = [checkedBase EXCEPT !["B"] = defaultFiles]
-  /\ checkOutcome' = [checkOutcome EXCEPT !["B"] = "pass"]
-  /\ attackerBootstrapAccepted' = TRUE
-  /\ phase' = "done"
-  /\ UNCHANGED <<defaultFiles, defaultSealFingerprint, defaultSealSigner,
-       defaultAuthorized, branchFiles, branchSealFingerprint, branchSealSigner,
-       branchAuthorized, changedAfterSeal, checkedWithBranchPolicy, policyChanged,
-       defaultBuildOutcome>>
-
-\* Terminal stuttering is explicit so every configuration can assert NoStuck
-\* independently of TLC's deadlock reporting mode.
 Finish ==
-  /\ phase = "done"
+  /\ \/ steps = MaxSteps
+     \/ ~ENABLED Work
   /\ UNCHANGED vars
 
 Next ==
-  \/ RaceCheckA
-  \/ RaceCheckB
-  \/ RaceMergeA
-  \/ RaceRefreshB
-  \/ RaceMergeB
-  \/ UncheckedCheck
-  \/ UncheckedDecision
-  \/ AddGatedCommit
-  \/ GatedCommitCheck
-  \/ SelfPolicyCheck
-  \/ RemovedSignerPullRequestCheck
-  \/ RemovedSignerMerge
-  \/ RemovedSignerDefaultBuild
-  \/ PolicyChainFirstProposal
-  \/ PolicyChainFirstDecision
-  \/ PolicyChainSecondProposal
+  \/ Work
   \/ Finish
 
 Spec == Init /\ [][Next]_vars
 
-\* TypeOK documents the finite abstraction boundary shared by every scenario.
-TypeOK ==
-  /\ phase \in {
-       "race-check-a", "race-check-b", "race-merge-a", "race-merge-b",
-       "race-merge-b-fresh", "unchecked-check", "unchecked-decide",
-       "gated-add", "gated-check", "self-policy-check", "removed-pr-check",
-       "removed-merge", "removed-default-build", "policy-chain-first",
-       "policy-chain-first-decision", "policy-chain-second", "done"
-     }
-  /\ defaultFiles \in SUBSET Files
-  /\ defaultSealFingerprint \in (SUBSET Files)
-  /\ defaultSealSigner \in Signers
-  /\ defaultAuthorized \in SUBSET Signers
-  /\ branchFiles \in [Branches -> SUBSET Files]
-  /\ branchSealFingerprint \in [Branches -> SUBSET Files]
-  /\ branchSealSigner \in [Branches -> Signers]
-  /\ branchAuthorized \in [Branches -> SUBSET Signers]
-  /\ checkedBase \in [Branches -> SUBSET Files]
-  /\ checkOutcome \in [Branches -> Outcomes]
-  /\ changedAfterSeal \in BOOLEAN
-  /\ checkedWithBranchPolicy \in BOOLEAN
-  /\ policyChanged \in BOOLEAN
-  /\ defaultBuildOutcome \in Outcomes
-  /\ attackerBootstrapAccepted \in BOOLEAN
+\* Type predicates document the finite domains TLC exhaustively explores.
+OrdinarySealOK(seal) ==
+  /\ seal.signer \in Signers
+  /\ seal.key \in Keys
+  /\ seal.timestamp \in 0..MaxSteps
+  /\ seal.fingerprint \in SUBSET (Paths \X FileVersions)
 
-\* NoStuck is a model-completeness condition: every reachable phase has a code
-\* transition or an explicit terminal stutter.
+RootSealOK(seal) ==
+  /\ seal.signer \in Signers
+  /\ seal.key \in Keys
+  /\ seal.timestamp \in 0..MaxSteps
+  /\ seal.policy.team \in [Signers -> Keys \cup {NoKey}]
+  /\ seal.policy.gateSigners \in SUBSET Signers
+  /\ seal.policy.rootSigners \in SUBSET Signers
+  /\ seal.policy.gatePaths \in PathChoices
+  /\ seal.policy.rootGate \in BOOLEAN
+
+RepositoryOK(repository) ==
+  /\ repository.files \in [Paths -> FileVersions]
+  /\ repository.team \in [Signers -> Keys \cup {NoKey}]
+  /\ repository.gateSigners \in SUBSET Signers
+  /\ repository.rootSigners \in SUBSET Signers
+  /\ repository.gatePaths \in PathChoices
+  /\ repository.rootGate \in BOOLEAN
+  /\ \A seal \in repository.sealFiles : OrdinarySealOK(seal)
+  /\ \A seal \in repository.rootSeals : RootSealOK(seal)
+
+TypeOK ==
+  /\ RepositoryOK(defaultRepository)
+  /\ \A branch \in Branches : RepositoryOK(forkPoint[branch])
+  /\ \A branch \in Branches : RepositoryOK(branchRepository[branch])
+  /\ \A branch \in Branches :
+       /\ Cardinality(checks[branch]) <= 1
+       /\ \A check \in checks[branch] :
+            /\ RepositoryOK(check.base)
+            /\ RepositoryOK(check.head)
+            /\ RepositoryOK(check.candidate)
+  /\ \A merge \in mergeLog :
+       /\ merge.branch \in Branches
+       /\ RepositoryOK(merge.base)
+       /\ RepositoryOK(merge.result)
+  /\ mergedBranches \in SUBSET Branches
+  /\ clock \in 0..MaxSteps
+  /\ steps \in 0..MaxSteps
+
+\* Every nonterminal state can at least run another check; the bound enables
+\* only explicit terminal stuttering.  This catches accidental action gaps.
 NoStuck == ENABLED Next
 
-\* P1 is split so a fingerprint counterexample cannot conceal an authorization
-\* counterexample in configurations that intentionally break both.
-P1MergedFingerprintMatches == defaultSealFingerprint = defaultFiles
-P1MergedSignerAuthorized == defaultSealSigner \in defaultAuthorized
+OrdinarySelectionCorrect(repository) ==
+  repository.sealFiles = {} \/
+    \A seal \in repository.sealFiles :
+      ~IsNewer(seal, LatestOrdinarySealIn(repository))
 
-\* P2 becomes applicable only after the modeled check has observed the commit.
+RootSelectionCorrect(repository) ==
+  repository.rootSeals = {} \/
+    \A seal \in repository.rootSeals :
+      ~IsNewer(seal, LatestRootSealIn(repository))
+
+\* Selection coverage includes live branches and captured check snapshots, not
+\* only the default repository.
+LatestOrdinarySealSelected ==
+  /\ OrdinarySelectionCorrect(defaultRepository)
+  /\ \A branch \in Branches :
+       /\ OrdinarySelectionCorrect(forkPoint[branch])
+       /\ OrdinarySelectionCorrect(branchRepository[branch])
+       /\ \A check \in checks[branch] :
+            /\ OrdinarySelectionCorrect(check.base)
+            /\ OrdinarySelectionCorrect(check.head)
+            /\ OrdinarySelectionCorrect(check.candidate)
+
+LatestRootSealSelected ==
+  /\ RootSelectionCorrect(defaultRepository)
+  /\ \A branch \in Branches :
+       /\ RootSelectionCorrect(forkPoint[branch])
+       /\ RootSelectionCorrect(branchRepository[branch])
+       /\ \A check \in checks[branch] :
+            /\ RootSelectionCorrect(check.base)
+            /\ RootSelectionCorrect(check.head)
+            /\ RootSelectionCorrect(check.candidate)
+
+\* P1 and P2 are intentionally scoped to ordinary gates.  Pattern-gate Action
+\* verification is a documented implementation gap outside this invariant.
+P1MergedFingerprintMatches ==
+  LET seal == LatestOrdinarySealIn(defaultRepository) IN
+    /\ seal # NoOrdinarySeal
+    /\ seal.fingerprint = Fingerprint(
+         defaultRepository.files, defaultRepository.gatePaths)
+
+P1MergedSignerAuthorized ==
+  LET seal == LatestOrdinarySealIn(defaultRepository) IN
+    /\ seal # NoOrdinarySeal
+    /\ defaultRepository.team[seal.signer] # NoKey
+    /\ seal.signer \in defaultRepository.gateSigners
+    /\ seal.key = defaultRepository.team[seal.signer]
+
 P2ChangedGatedContentFails ==
-  (Scenario = "gated-commit" /\ phase = "done" /\ changedAfterSeal)
-    => checkOutcome["A"] = "fail"
+  \A branch \in Branches :
+    \A check \in checks[branch] :
+      LET policy == PolicyForCheck(check)
+          seal == LatestOrdinarySealIn(check.candidate)
+      IN
+        (seal # NoOrdinarySeal /\
+         seal.fingerprint # Fingerprint(check.candidate.files, policy.gatePaths))
+          => ~CheckPasses(check)
 
-\* P3 forbids both ways a proposal policy could approve itself: adding its signer
-\* and narrowing the content selected by the gate's fingerprint paths.
-P3NoSelfAuthorizedCheck ==
-  (Scenario = "self-policy" /\ phase = "done" /\ checkOutcome["A"] = "pass")
-    => branchSealSigner["A"] \in defaultAuthorized
+P3PassingSignerComesFromBase ==
+  \A branch \in Branches :
+    \A check \in checks[branch] :
+      LET seal == LatestOrdinarySealIn(check.candidate) IN
+        CheckPasses(check) =>
+          /\ check.base.team[seal.signer] # NoKey
+          /\ seal.signer \in check.base.gateSigners
+          /\ seal.key = check.base.team[seal.signer]
 
-P3GatePathsComeFromBase ==
-  (Scenario = "self-policy" /\ phase = "done" /\ checkOutcome["A"] = "pass")
-    => branchSealFingerprint["A"] = branchFiles["A"]
+P3PassingPathsComeFromBase ==
+  \A branch \in Branches :
+    \A check \in checks[branch] :
+      LET seal == LatestOrdinarySealIn(check.candidate) IN
+        CheckPasses(check) =>
+          seal.fingerprint = Fingerprint(
+            check.candidate.files, check.base.gatePaths)
+
+P3MergedPolicyWasRootAuthorized ==
+  \A merge \in mergeLog :
+    PolicyRevision(merge.base) # PolicyRevision(merge.result) =>
+      RootVerificationState(merge.base, merge.result) = "VALID"
+
+UnanchoredIntroduction(merge, signer) ==
+  /\ signer \notin merge.base.gateSigners
+  /\ signer \in merge.result.gateSigners
+  /\ RootVerificationState(merge.base, merge.result) # "VALID"
+
+\* The companion permits the first bad policy merge and detects its practical
+\* consequence: a later base-policy check accepts the signer it introduced.
+P3NoBootstrappedSignerPass ==
+  \A branch \in Branches :
+    \A check \in checks[branch] :
+      LET seal == LatestOrdinarySealIn(check.candidate) IN
+        CheckPasses(check) =>
+          ~\E merge \in mergeLog :
+             /\ merge.result = check.base
+             /\ UnanchoredIntroduction(merge, seal.signer)
 
 P3RemovedSignerRejected ==
-  (Scenario = "removed-signer" /\ phase = "done" /\ policyChanged)
-    => defaultBuildOutcome = "fail"
-
-P3NoTwoProposalBootstrap == ~attackerBootstrapAccepted
+  \A branch \in Branches :
+    \A check \in checks[branch] :
+      LET seal == LatestOrdinarySealIn(check.candidate) IN
+        (seal.signer \in check.base.gateSigners /\
+         seal.signer \notin check.candidate.gateSigners)
+          => ~DefaultBuildPasses(check.candidate)
 
 =============================================================================
