@@ -21,7 +21,7 @@ CONSTANTS
 
 AllOperations == {
   "commit", "seal", "seal-unauthorized", "add", "remove", "replace",
-  "paths", "root-seal", "check", "refresh", "merge"
+  "paths", "root-add", "root-seal", "check", "refresh", "merge"
 }
 
 ASSUME Operations \subseteq AllOperations
@@ -57,21 +57,16 @@ BootstrapProfile ==
   Operations = {"add", "root-seal", "seal", "check", "refresh", "merge"}
 SelfPolicyProfile ==
   Operations = {"add", "paths", "root-seal", "seal", "check"}
+SelfRootPolicyProfile ==
+  Operations = {"add", "root-add", "root-seal", "check", "merge"}
 RemovalMergeProfile ==
   Operations = {"remove", "root-seal", "check", "merge"}
 
-\* Key ownership identifies which signer can produce each signature. SignerRank
-\* is the storage-compatible deterministic tie-break for equal timestamps.
+\* Key ownership identifies which signer can produce each signature.
 Owner(key) ==
   CASE key \in {"alice-old", "alice-new"} -> "alice"
     [] key = "bob-key" -> "bob"
     [] key = "mallory-key" -> "mallory"
-
-SignerRank(signer) ==
-  CASE signer = "alice" -> 1
-    [] signer = "bob" -> 2
-    [] signer = "mallory" -> 3
-    [] OTHER -> 0
 
 \* The initial repository is sealed by Alice, with Alice and Bob trusted for
 \* both gates. Mallory owns a key but has no policy entry or authorization.
@@ -135,11 +130,10 @@ NoRootSeal == [
   signer |-> "none", key |-> NoKey, timestamp |-> -1, policy |-> InitialPolicy
 ]
 
-\* The preferred order is timestamp first and signer slug second.
+\* The model clock gives each created seal a unique timestamp, so timestamp
+\* alone determines the selected seal in every reachable repository state.
 IsNewer(candidate, current) ==
-  \/ candidate.timestamp > current.timestamp
-  \/ /\ candidate.timestamp = current.timestamp
-     /\ SignerRank(candidate.signer) > SignerRank(current.signer)
+  candidate.timestamp > current.timestamp
 
 LatestOrdinarySealIn(repository) ==
   IF repository.sealFiles = {}
@@ -165,17 +159,28 @@ OrdinaryVerificationState(repository, policySource) ==
       [] seal.key # policySource.team[seal.signer] -> "INVALID_SIGNATURE"
       [] OTHER -> "VALID"
 
-\* Root verification always uses the previous/base policy's root signers and
-\* team entries, while the selected seal must cover the candidate policy.
-RootVerificationState(trustedRepository, candidateRepository) ==
+\* RootVerificationStateUnder makes the authorization source explicit so the
+\* base-policy invariant remains an independent oracle when the modeled check
+\* is configured to trust candidate-controlled root authorization.
+RootVerificationStateUnder(authorizationPolicy, candidateRepository) ==
   LET seal == LatestRootSealIn(candidateRepository) IN
-    CASE ~trustedRepository.rootGate -> "NOT_ANCHORED"
+    CASE ~authorizationPolicy.rootGate -> "NOT_ANCHORED"
       [] seal = NoRootSeal -> "MISSING"
       [] seal.policy # PolicyRevision(candidateRepository) -> "FINGERPRINT_CHANGED"
-      [] trustedRepository.team[seal.signer] = NoKey -> "UNKNOWN_SIGNER"
-      [] seal.signer \notin trustedRepository.rootSigners -> "UNKNOWN_SIGNER"
-      [] seal.key # trustedRepository.team[seal.signer] -> "INVALID_SIGNATURE"
+      [] authorizationPolicy.team[seal.signer] = NoKey -> "UNKNOWN_SIGNER"
+      [] seal.signer \notin authorizationPolicy.rootSigners -> "UNKNOWN_SIGNER"
+      [] seal.key # authorizationPolicy.team[seal.signer] -> "INVALID_SIGNATURE"
       [] OTHER -> "VALID"
+
+RootPolicyForCheck(trustedRepository, candidateRepository) ==
+  IF TrustedBasePolicy THEN trustedRepository ELSE candidateRepository
+
+\* The selected root seal always covers the candidate policy. The protection
+\* switch controls only which complete policy authorizes that signature.
+RootVerificationState(trustedRepository, candidateRepository) ==
+  RootVerificationStateUnder(
+    RootPolicyForCheck(trustedRepository, candidateRepository),
+    candidateRepository)
 
 \* INVALID_SIGNATURE always blocks. Other ordinary non-VALID states follow the
 \* Action's fail-on-missing input; root-state blocking is handled separately.
@@ -335,9 +340,30 @@ AddSigner(branch, signer, key) ==
   /\ ~SelfPolicyProfile \/
        /\ branch = "A"
        /\ signer = "mallory"
+  /\ ~SelfRootPolicyProfile \/
+       /\ branch = "A"
+       /\ signer = "mallory"
   /\ branchRepository' = [branchRepository EXCEPT
        ![branch].team[signer] = key,
        ![branch].gateSigners = @ \cup {signer}]
+  /\ steps' = steps + 1
+  /\ UNCHANGED <<defaultRepository, forkPoint, checks, mergeLog,
+       mergedBranches, clock>>
+
+\* Root-signer membership is independently editable in policy. In particular,
+\* a proposal can authorize a team member in its own candidate root policy;
+\* whether that member may authenticate the edit is decided by root verification.
+AddRootSigner(branch, signer) ==
+  /\ "root-add" \in Operations
+  /\ CanChange(branch)
+  /\ signer \in Signers
+  /\ branchRepository[branch].team[signer] # NoKey
+  /\ signer \notin branchRepository[branch].rootSigners
+  /\ ~SelfRootPolicyProfile \/
+       /\ branch = "A"
+       /\ signer = "mallory"
+  /\ branchRepository' = [branchRepository EXCEPT
+       ![branch].rootSigners = @ \cup {signer}]
   /\ steps' = steps + 1
   /\ UNCHANGED <<defaultRepository, forkPoint, checks, mergeLog,
        mergedBranches, clock>>
@@ -407,6 +433,10 @@ WriteRootSeal(branch, signer, key) ==
        /\ branch = "A"
        /\ signer = "alice"
        /\ ~\E oldSeal \in branchRepository[branch].rootSeals : oldSeal.timestamp > 0
+  /\ ~SelfRootPolicyProfile \/
+       /\ branch = "A"
+       /\ signer \in {"alice", "mallory"}
+       /\ ~\E oldSeal \in branchRepository[branch].rootSeals : oldSeal.timestamp > 0
   /\ ~RemovalMergeProfile \/
        /\ branch = "A"
        /\ signer = "bob"
@@ -428,6 +458,7 @@ RunCheck(branch) ==
   /\ "check" \in Operations
   /\ CanChange(branch)
   /\ ~SelfPolicyProfile \/ branch = "A"
+  /\ ~SelfRootPolicyProfile \/ branch = "A"
   /\ ~RemovalMergeProfile \/ branch = "A"
   /\ LET candidate == ProspectiveMerge(
          defaultRepository, forkPoint[branch], branchRepository[branch])
@@ -466,6 +497,7 @@ MergeBranch(branch) ==
   /\ "merge" \in Operations
   /\ CanChange(branch)
   /\ ~BootstrapProfile \/ branch = "A"
+  /\ ~SelfRootPolicyProfile \/ branch = "A"
   /\ ~RemovalMergeProfile \/ branch = "A"
   /\ LET candidate == ProspectiveMerge(
          defaultRepository, forkPoint[branch], branchRepository[branch])
@@ -494,6 +526,7 @@ Work ==
        WriteOrdinarySeal(branch, signer, key)
   \/ \E branch \in Branches, signer \in Signers, key \in Keys :
        AddSigner(branch, signer, key)
+  \/ \E branch \in Branches, signer \in Signers : AddRootSigner(branch, signer)
   \/ \E branch \in Branches, signer \in Signers : RemoveSigner(branch, signer)
   \/ \E branch \in Branches : ReplaceAliceKey(branch)
   \/ \E branch \in Branches, paths \in PathChoices : ChangePaths(branch, paths)
@@ -559,41 +592,10 @@ TypeOK ==
   /\ clock \in 0..MaxSteps
   /\ steps \in 0..MaxSteps
 
-\* Every nonterminal state can at least run another check; the bound enables
-\* only explicit terminal stuttering.  This catches accidental action gaps.
+\* Finish deliberately makes Next total at the numeric bound or when Work has
+\* no enabled action. NoStuck documents that totality; it does not detect gaps
+\* in the Work action alphabet.
 NoStuck == ENABLED Next
-
-OrdinarySelectionCorrect(repository) ==
-  repository.sealFiles = {} \/
-    \A seal \in repository.sealFiles :
-      ~IsNewer(seal, LatestOrdinarySealIn(repository))
-
-RootSelectionCorrect(repository) ==
-  repository.rootSeals = {} \/
-    \A seal \in repository.rootSeals :
-      ~IsNewer(seal, LatestRootSealIn(repository))
-
-\* Selection coverage includes live branches and captured check snapshots, not
-\* only the default repository.
-LatestOrdinarySealSelected ==
-  /\ OrdinarySelectionCorrect(defaultRepository)
-  /\ \A branch \in Branches :
-       /\ OrdinarySelectionCorrect(forkPoint[branch])
-       /\ OrdinarySelectionCorrect(branchRepository[branch])
-       /\ \A check \in checks[branch] :
-            /\ OrdinarySelectionCorrect(check.base)
-            /\ OrdinarySelectionCorrect(check.head)
-            /\ OrdinarySelectionCorrect(check.candidate)
-
-LatestRootSealSelected ==
-  /\ RootSelectionCorrect(defaultRepository)
-  /\ \A branch \in Branches :
-       /\ RootSelectionCorrect(forkPoint[branch])
-       /\ RootSelectionCorrect(branchRepository[branch])
-       /\ \A check \in checks[branch] :
-            /\ RootSelectionCorrect(check.base)
-            /\ RootSelectionCorrect(check.head)
-            /\ RootSelectionCorrect(check.candidate)
 
 \* P1 and P2 are intentionally scoped to ordinary gates.  Pattern-gate Action
 \* verification is a documented implementation gap outside this invariant.
@@ -640,7 +642,7 @@ P3PassingPathsComeFromBase ==
 P3MergedPolicyWasRootAuthorized ==
   \A merge \in mergeLog :
     PolicyRevision(merge.base) # PolicyRevision(merge.result) =>
-      RootVerificationState(merge.base, merge.result) = "VALID"
+      RootVerificationStateUnder(merge.base, merge.result) = "VALID"
 
 UnanchoredIntroduction(merge, signer) ==
   /\ signer \notin merge.base.gateSigners

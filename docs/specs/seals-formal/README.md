@@ -19,8 +19,9 @@ an action, and they do not claim unobserved repository settings.
 - **P3 — policy provenance and revocation:** a passing proposal check derives
   team entries, ordinary-gate signer lists, root signer lists, and gate paths
   from protected policy. A merged policy change is authorized by the previous
-  root policy, and a removed signer's seal does not pass verification under the
-  resulting policy.
+  root policy, so a candidate cannot add a root signer and use that signer to
+  authorize the same edit. A removed signer's seal does not pass verification
+  under the resulting policy.
 - **P4 — usable, retired key rotation:** an ordinary gate and the root gate each
   retain an authorized signer whose private key is available throughout loss
   and rotation. Once rotation is declared complete, the old key is no longer
@@ -44,7 +45,7 @@ root seal files. Operators derive:
 
 - the semantic policy revision covered by a root seal;
 - the prospective merge revision;
-- the latest seal for a gate by timestamp, with signer slug as the tie-break;
+- the latest seal for a gate by timestamp;
 - ordinary and root verification states;
 - pull-request and default-branch check outcomes; and
 - whether a policy transition was authorized by the preceding root policy.
@@ -71,9 +72,11 @@ failure, and the protection switch. No action assigns success or failure.
 Each integration configuration enables a small operation alphabet and a finite
 step bound. Operations remain unordered. Focused race configurations break only
 irrelevant branch/path/signer symmetry: their branches still commit, seal,
-check, and merge in every reachable order. Every configuration checks `TypeOK`
-and `NoStuck`; explicit stuttering is enabled only at the numeric bound or when
-no modeled operation remains enabled.
+check, and merge in every reachable order. Every configuration checks `TypeOK`.
+They also include `NoStuck`, but `Finish` makes that predicate true by
+construction: explicit stuttering is enabled at the numeric bound or when no
+modeled operation remains enabled, so `NoStuck` is not evidence that the action
+alphabet is complete.
 
 ## Code-to-model trace
 
@@ -97,11 +100,12 @@ The model represents that collision-resistant digest as the exact finite set of
 selected path/version pairs.
 
 Storage can contain several signer files for the same gate. The aggregate view
-selects the greatest timestamp and breaks ties by signer slug
+selects the greatest timestamp
 ([preference](https://github.com/mike-north/attest-it/blob/4c071cd621c36e2b73ec23669b90b6d9f78be091/packages/core/src/seal/storage.ts#L227-L238),
 [aggregate collapse](https://github.com/mike-north/attest-it/blob/4c071cd621c36e2b73ec23669b90b6d9f78be091/packages/core/src/seal/storage.ts#L340-L356)).
-`SealIntegrationLatestSeal` explores repeated ordinary and root seal writes and
-checks the same derived ordering.
+The model gives every created seal a unique timestamp. It therefore exercises
+greatest-timestamp selection but makes no formal claim about equal-timestamp
+selection.
 
 ### Pull-request trust and root policy
 
@@ -116,9 +120,9 @@ aggregate ordinary-gate view
 `INVALID_SIGNATURE` always blocks; other non-`VALID` ordinary results block when
 `fail-on-missing` is true.
 
-Root verification uses the supplied trusted config and the candidate policy
-fingerprint. Absence of a root gate produces `NOT_ANCHORED`, which is explicitly
-non-blocking
+Root verification uses the supplied trusted config's team entries and
+`rootGate.authorizedSigners`, together with the candidate policy fingerprint.
+Absence of a root gate produces `NOT_ANCHORED`, which is explicitly non-blocking
 ([root verification](https://github.com/mike-north/attest-it/blob/4c071cd621c36e2b73ec23669b90b6d9f78be091/packages/core/src/config/root-gate.ts#L280-L317),
 [blocking classification](https://github.com/mike-north/attest-it/blob/4c071cd621c36e2b73ec23669b90b6d9f78be091/packages/core/src/config/root-gate.ts#L319-L330)).
 
@@ -144,6 +148,9 @@ fact: every key-loss transition must leave a usable signer for both the
 ordinary gate and root gate. `ProtectLastSigner` separately guards the exact
 post-removal state. This permits removal before loss, loss before removal, and
 overlap rotation without assuming recovery remains present after initialization.
+Surviving a key loss needs at least two independently held usable signers per
+gate; the last-signer guard alone leaves the sole remaining signer one loss away
+from failure.
 
 ### Partial pattern persistence and the Action gap
 
@@ -173,9 +180,10 @@ only rather than claiming protection the Action does not implement.
 | Whole-revision freshness | Captured base equals the entire current default repository | Content race or policy-only signer revocation reuses a stale pass (P1) |
 | Trusted verifier | Check executes the modeled verifier and workflow | Later gated commit is reported as passing (P2) |
 | Blocking non-`VALID` results | Fingerprint mismatch and unknown signer fail | Later commit or removed signer passes (P2/P3) |
-| Protected-base policy | Ordinary signer/key and paths come from captured base policy | Root-sealed proposal policy authorizes its own ordinary seal or narrows paths (P3) |
+| Protected-base ordinary policy | Ordinary signer/key and paths come from captured base policy | Root-sealed proposal policy authorizes its own ordinary seal or narrows paths (P3) |
+| Protected-base root policy | Root signer/key authorization comes from captured base policy | A candidate adds itself as a root signer and self-signs that policy (P3) |
 | Root gate | Every merged policy revision has a seal accepted by the preceding root policy | An unanchored signer addition merges and later passes as base policy (P3) |
-| Valid-policy-change guard | A policy merge leaves the selected ordinary seal valid under its result | Policy-only removal can make the merged ordinary seal invalid (P1) |
+| Valid-policy-change guard (**not implemented**) | Assumed by passing P1 merge configurations: a policy merge leaves the selected ordinary seal valid under its result | Policy-only removal can make the merged ordinary seal invalid (P1) |
 | Continuous recovery | Every loss leaves ordinary and root gates usable | Loss removes the only usable key (P4) |
 | Last-signer guard | Code-shaped removal is refused if either resulting gate is unusable | Ordinary authorization empties and root authorization dangles (P4) |
 | Retirement guard | Completion requires replacement evidence and rejection of the old key | Rotation completes while the old key still verifies (P4) |
@@ -186,12 +194,17 @@ abstraction assumptions. Administrator bypass, required-check configuration,
 merge-queue configuration, key custody, and external workflow protection are
 not observable from this tree.
 
+The passing P1 merge configurations assume `PreserveValidPolicyChange`; the
+audited implementation does not provide that guard. The implementation fix is
+to verify the selected ordinary seal under the candidate policy as well as the
+base policy before allowing the policy change to pass.
+
 ## Observed TLC results
 
 Observed on 2026-12-17 with TLC 2.16, `-deadlock`, `-workers 1`, and a separate
 metadata directory for each configuration. “Pass” means TLC completed the full
 reachable state graph without error. “Fail” names TLC's first invariant
-violation. No run reported a `TypeOK`, `NoStuck`, or deadlock error.
+violation.
 
 | Configuration | Result | First violated invariant | Generated / distinct states | Depth |
 | --- | --- | --- | ---: | ---: |
@@ -204,28 +217,29 @@ violation. No run reported a `TypeOK`, `NoStuck`, or deadlock error.
 | `KeyLifecycleNoLastSignerGuard` | Fail | `P4OrdinaryGateSealable` | 34 / 28 | 3 |
 | `KeyLifecycleNoLastSignerRoot` | Fail | `P4RootGateSealable` | 34 / 28 | 3 |
 | `KeyLifecycleNoRetirement` | Fail | `P4RetiredKeyRejected` | 254 / 178 | 4 |
-| `SealIntegrationSafeRace` | Pass | — | 6,158 / 1,284 | 9 |
-| `SealIntegrationNoFreshMerge` | Fail | `P1MergedFingerprintMatches` | 4,459 / 868 | 8 |
-| `SealIntegrationFreshMergePolicy` | Pass | — | 3,410 / 655 | 8 |
-| `SealIntegrationNoFreshMergePolicy` | Fail | `P1MergedSignerAuthorized` | 3,132 / 559 | 8 |
-| `SealIntegrationPolicyChangePreservesSeal` | Pass | — | 61 / 25 | 5 |
-| `SealIntegrationNoPolicySealGuard` | Fail | `P1MergedSignerAuthorized` | 39 / 21 | 5 |
-| `SealIntegrationRequiredCheck` | Pass | — | 7,304 / 908 | 4 |
-| `SealIntegrationNoRequiredCheck` | Fail | `P1MergedSignerAuthorized` | 317 / 48 | 3 |
-| `SealIntegrationRequiredCheckFingerprint` | Pass | — | 362 / 76 | 4 |
-| `SealIntegrationNoRequiredCheckFingerprint` | Fail | `P1MergedFingerprintMatches` | 32 / 15 | 3 |
-| `SealIntegrationGatedCommit` | Pass | — | 2,683 / 540 | 4 |
-| `SealIntegrationNoFailOnInvalid` | Fail | `P2ChangedGatedContentFails` | 49 / 19 | 3 |
-| `SealIntegrationUntrustedVerifier` | Fail | `P2ChangedGatedContentFails` | 49 / 19 | 3 |
-| `SealIntegrationTrustedPolicy` | Pass | — | 1,185 / 342 | 6 |
-| `SealIntegrationNoTrustedBase` | Fail | `P3PassingSignerComesFromBase` | 193 / 80 | 5 |
-| `SealIntegrationNoTrustedBasePaths` | Fail | `P3PassingPathsComeFromBase` | 482 / 199 | 6 |
-| `SealIntegrationRootAnchoredPolicy` | Pass | — | 1,511 / 266 | 7 |
-| `SealIntegrationNoRootGate` | Fail | `P3MergedPolicyWasRootAuthorized` | 117 / 39 | 4 |
-| `SealIntegrationNoRootGateBootstrap` | Fail | `P3NoBootstrappedSignerPass` | 1,175 / 268 | 7 |
-| `SealIntegrationRemovedSigner` | Pass | — | 4,754 / 1,052 | 4 |
-| `SealIntegrationRemovedSignerNonBlocking` | Fail | `P3RemovedSignerRejected` | 548 / 195 | 4 |
-| `SealIntegrationLatestSeal` | Pass | — | 7,464 / 1,574 | 4 |
+| `SealIntegrationSafeRace` | Pass | — | 9,886 / 1,284 | 9 |
+| `SealIntegrationNoFreshMerge` | Fail | `P1MergedFingerprintMatches` | 7,391 / 868 | 8 |
+| `SealIntegrationFreshMergePolicy` | Pass | — | 5,494 / 655 | 8 |
+| `SealIntegrationNoFreshMergePolicy` | Fail | `P1MergedSignerAuthorized` | 5,084 / 559 | 8 |
+| `SealIntegrationPolicyChangePreservesSeal` | Pass | — | 95 / 25 | 5 |
+| `SealIntegrationNoPolicySealGuard` | Fail | `P1MergedSignerAuthorized` | 65 / 21 | 5 |
+| `SealIntegrationRequiredCheck` | Pass | — | 7,732 / 908 | 4 |
+| `SealIntegrationNoRequiredCheck` | Fail | `P1MergedSignerAuthorized` | 357 / 48 | 3 |
+| `SealIntegrationRequiredCheckFingerprint` | Pass | — | 478 / 76 | 4 |
+| `SealIntegrationNoRequiredCheckFingerprint` | Fail | `P1MergedFingerprintMatches` | 48 / 15 | 3 |
+| `SealIntegrationGatedCommit` | Pass | — | 2,971 / 540 | 4 |
+| `SealIntegrationNoFailOnInvalid` | Fail | `P2ChangedGatedContentFails` | 53 / 19 | 3 |
+| `SealIntegrationUntrustedVerifier` | Fail | `P2ChangedGatedContentFails` | 53 / 19 | 3 |
+| `SealIntegrationTrustedPolicy` | Pass | — | 1,817 / 342 | 6 |
+| `SealIntegrationNoTrustedBase` | Fail | `P3PassingSignerComesFromBase` | 351 / 80 | 5 |
+| `SealIntegrationNoTrustedBasePaths` | Fail | `P3PassingPathsComeFromBase` | 852 / 199 | 6 |
+| `SealIntegrationTrustedRootPolicy` | Pass | — | 589 / 111 | 6 |
+| `SealIntegrationNoTrustedRootPolicy` | Fail | `P3MergedPolicyWasRootAuthorized` | 377 / 85 | 6 |
+| `SealIntegrationRootAnchoredPolicy` | Pass | — | 2,569 / 266 | 7 |
+| `SealIntegrationNoRootGate` | Fail | `P3MergedPolicyWasRootAuthorized` | 213 / 39 | 4 |
+| `SealIntegrationNoRootGateBootstrap` | Fail | `P3NoBootstrappedSignerPass` | 2,057 / 268 | 7 |
+| `SealIntegrationRemovedSigner` | Pass | — | 6,234 / 1,052 | 4 |
+| `SealIntegrationRemovedSignerNonBlocking` | Fail | `P3RemovedSignerRejected` | 864 / 195 | 4 |
 
 ### Counterexamples TLC discovered
 
@@ -240,7 +254,8 @@ violation. No run reported a `TypeOK`, `NoStuck`, or deadlock error.
   seal from Bob, and passes ordinary verification against base policy, where
   Alice is still authorized. Without the result-policy guard it merges with the
   unchanged Alice seal, which the resulting policy rejects. The implementation
-  does not currently provide this merge-time guard.
+  does not currently provide this merge-time guard; it must also verify the
+  ordinary seal under the candidate policy.
 - **No required status:** TLC merges either an unauthorized latest seal or a
   changed fingerprint without needing the computed failing check. The companion
   isolates the fingerprint case hidden by the signer invariant.
@@ -248,6 +263,10 @@ violation. No run reported a `TypeOK`, `NoStuck`, or deadlock error.
   receives a valid root seal from an existing root signer, writes a Mallory
   ordinary seal, and passes only when ordinary verification reads proposal
   policy. The path companion exposes the second independent violation.
+- **Candidate-controlled root authorization:** a proposal adds Mallory to the
+  team and both signer lists, then Mallory signs the policy containing those
+  additions. Reading root authorization from the candidate lets that check pass
+  and merge; the protected base policy does not authorize Mallory's signature.
 - **No root gate:** a proposal adds Mallory without an authorized root seal and
   merges because `NOT_ANCHORED` is non-blocking. The companion continues from
   that default policy and finds a later passing base-policy check by Mallory.
