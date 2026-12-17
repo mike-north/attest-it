@@ -174,20 +174,20 @@ only rather than claiming protection the Action does not implement.
 
 ## Protection matrix
 
-| Protection | Modeled effect | Disabled result |
-| --- | --- | --- |
-| Required status | Merge requires a current computed passing check | Unauthorized or mismatched ordinary seal merges (P1) |
-| Whole-revision freshness | Captured base equals the entire current default repository | Content race or policy-only signer revocation reuses a stale pass (P1) |
-| Trusted verifier | Check executes the modeled verifier and workflow | Later gated commit is reported as passing (P2) |
-| Blocking non-`VALID` results | Fingerprint mismatch and unknown signer fail | Later commit or removed signer passes (P2/P3) |
-| Protected-base ordinary policy | Ordinary signer/key and paths come from captured base policy | Root-sealed proposal policy authorizes its own ordinary seal or narrows paths (P3) |
-| Protected-base root policy | Root signer/key authorization comes from captured base policy | A candidate adds itself as a root signer and self-signs that policy (P3) |
-| Root gate | Every merged policy revision has a seal accepted by the preceding root policy | An unanchored signer addition merges and later passes as base policy (P3) |
-| Valid-policy-change guard (**not implemented**) | Assumed by passing P1 merge configurations: a policy merge leaves the selected ordinary seal valid under its result | Policy-only removal can make the merged ordinary seal invalid (P1) |
-| Continuous recovery | Every loss leaves ordinary and root gates usable | Loss removes the only usable key (P4) |
-| Last-signer guard | Code-shaped removal is refused if either resulting gate is unusable | Ordinary authorization empties and root authorization dangles (P4) |
-| Retirement guard | Completion requires replacement evidence and rejection of the old key | Rotation completes while the old key still verifies (P4) |
-| Failure propagation | Recorded gate failures make the derived command result fail | Partial pattern/ordinary work reports success (P5) |
+| Protection                                      | Modeled effect                                                                                                      | Disabled result                                                                    |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Required status                                 | Merge requires a current computed passing check                                                                     | Unauthorized or mismatched ordinary seal merges (P1)                               |
+| Whole-revision freshness                        | Captured base equals the entire current default repository                                                          | Content race or policy-only signer revocation reuses a stale pass (P1)             |
+| Trusted verifier                                | Check executes the modeled verifier and workflow                                                                    | Later gated commit is reported as passing (P2)                                     |
+| Blocking non-`VALID` results                    | Fingerprint mismatch and unknown signer fail                                                                        | Later commit or removed signer passes (P2/P3)                                      |
+| Protected-base ordinary policy                  | Ordinary signer/key and paths come from captured base policy                                                        | Root-sealed proposal policy authorizes its own ordinary seal or narrows paths (P3) |
+| Protected-base root policy                      | Root signer/key authorization comes from captured base policy                                                       | A candidate adds itself as a root signer and self-signs that policy (P3)           |
+| Root gate                                       | Every merged policy revision has a seal accepted by the preceding root policy                                       | An unanchored signer addition merges and later passes as base policy (P3)          |
+| Valid-policy-change guard (**not implemented**) | Assumed by passing P1 merge configurations: a policy merge leaves the selected ordinary seal valid under its result | Policy-only removal can make the merged ordinary seal invalid (P1)                 |
+| Continuous recovery                             | Every loss leaves ordinary and root gates usable                                                                    | Loss removes the only usable key (P4)                                              |
+| Last-signer guard                               | Code-shaped removal is refused if either resulting gate is unusable                                                 | Ordinary authorization empties and root authorization dangles (P4)                 |
+| Retirement guard                                | Completion requires replacement evidence and rejection of the old key                                               | Rotation completes while the old key still verifies (P4)                           |
+| Failure propagation                             | Recorded gate failures make the derived command result fail                                                         | Partial pattern/ordinary work reports success (P5)                                 |
 
 Cryptographic collision resistance and authentic Ed25519 verification are
 abstraction assumptions. Administrator bypass, required-check configuration,
@@ -206,40 +206,40 @@ metadata directory for each configuration. “Pass” means TLC completed the fu
 reachable state graph without error. “Fail” names TLC's first invariant
 violation.
 
-| Configuration | Result | First violated invariant | Generated / distinct states | Depth |
-| --- | --- | --- | ---: | ---: |
-| `BatchSealSafe` | Pass | — | 93 / 56 | 6 |
-| `BatchSealNonBlockingFailure` | Fail | `P5NoFalseSuccess` | 53 / 41 | 5 |
-| `BatchSealNonBlockingFailureSoundness` | Pass | — | 93 / 56 | 6 |
-| `KeyLifecycleSafe` | Pass | — | 51,976 / 21,285 | 6 |
-| `KeyLifecycleNoRecovery` | Fail | `P4OrdinaryGateSealable` | 4 / 4 | 2 |
-| `KeyLifecycleNoRecoveryRoot` | Fail | `P4RootGateSealable` | 4 / 4 | 2 |
-| `KeyLifecycleNoLastSignerGuard` | Fail | `P4OrdinaryGateSealable` | 34 / 28 | 3 |
-| `KeyLifecycleNoLastSignerRoot` | Fail | `P4RootGateSealable` | 34 / 28 | 3 |
-| `KeyLifecycleNoRetirement` | Fail | `P4RetiredKeyRejected` | 254 / 178 | 4 |
-| `SealIntegrationSafeRace` | Pass | — | 9,886 / 1,284 | 9 |
-| `SealIntegrationNoFreshMerge` | Fail | `P1MergedFingerprintMatches` | 7,391 / 868 | 8 |
-| `SealIntegrationFreshMergePolicy` | Pass | — | 5,494 / 655 | 8 |
-| `SealIntegrationNoFreshMergePolicy` | Fail | `P1MergedSignerAuthorized` | 5,084 / 559 | 8 |
-| `SealIntegrationPolicyChangePreservesSeal` | Pass | — | 95 / 25 | 5 |
-| `SealIntegrationNoPolicySealGuard` | Fail | `P1MergedSignerAuthorized` | 65 / 21 | 5 |
-| `SealIntegrationRequiredCheck` | Pass | — | 7,732 / 908 | 4 |
-| `SealIntegrationNoRequiredCheck` | Fail | `P1MergedSignerAuthorized` | 357 / 48 | 3 |
-| `SealIntegrationRequiredCheckFingerprint` | Pass | — | 478 / 76 | 4 |
-| `SealIntegrationNoRequiredCheckFingerprint` | Fail | `P1MergedFingerprintMatches` | 48 / 15 | 3 |
-| `SealIntegrationGatedCommit` | Pass | — | 2,971 / 540 | 4 |
-| `SealIntegrationNoFailOnInvalid` | Fail | `P2ChangedGatedContentFails` | 53 / 19 | 3 |
-| `SealIntegrationUntrustedVerifier` | Fail | `P2ChangedGatedContentFails` | 53 / 19 | 3 |
-| `SealIntegrationTrustedPolicy` | Pass | — | 1,817 / 342 | 6 |
-| `SealIntegrationNoTrustedBase` | Fail | `P3PassingSignerComesFromBase` | 351 / 80 | 5 |
-| `SealIntegrationNoTrustedBasePaths` | Fail | `P3PassingPathsComeFromBase` | 852 / 199 | 6 |
-| `SealIntegrationTrustedRootPolicy` | Pass | — | 589 / 111 | 6 |
-| `SealIntegrationNoTrustedRootPolicy` | Fail | `P3MergedPolicyWasRootAuthorized` | 377 / 85 | 6 |
-| `SealIntegrationRootAnchoredPolicy` | Pass | — | 2,569 / 266 | 7 |
-| `SealIntegrationNoRootGate` | Fail | `P3MergedPolicyWasRootAuthorized` | 213 / 39 | 4 |
-| `SealIntegrationNoRootGateBootstrap` | Fail | `P3NoBootstrappedSignerPass` | 2,057 / 268 | 7 |
-| `SealIntegrationRemovedSigner` | Pass | — | 6,234 / 1,052 | 4 |
-| `SealIntegrationRemovedSignerNonBlocking` | Fail | `P3RemovedSignerRejected` | 864 / 195 | 4 |
+| Configuration                               | Result | First violated invariant          | Generated / distinct states | Depth |
+| ------------------------------------------- | ------ | --------------------------------- | --------------------------: | ----: |
+| `BatchSealSafe`                             | Pass   | —                                 |                     93 / 56 |     6 |
+| `BatchSealNonBlockingFailure`               | Fail   | `P5NoFalseSuccess`                |                     53 / 41 |     5 |
+| `BatchSealNonBlockingFailureSoundness`      | Pass   | —                                 |                     93 / 56 |     6 |
+| `KeyLifecycleSafe`                          | Pass   | —                                 |             51,976 / 21,285 |     6 |
+| `KeyLifecycleNoRecovery`                    | Fail   | `P4OrdinaryGateSealable`          |                       4 / 4 |     2 |
+| `KeyLifecycleNoRecoveryRoot`                | Fail   | `P4RootGateSealable`              |                       4 / 4 |     2 |
+| `KeyLifecycleNoLastSignerGuard`             | Fail   | `P4OrdinaryGateSealable`          |                     34 / 28 |     3 |
+| `KeyLifecycleNoLastSignerRoot`              | Fail   | `P4RootGateSealable`              |                     34 / 28 |     3 |
+| `KeyLifecycleNoRetirement`                  | Fail   | `P4RetiredKeyRejected`            |                   254 / 178 |     4 |
+| `SealIntegrationSafeRace`                   | Pass   | —                                 |               9,886 / 1,284 |     9 |
+| `SealIntegrationNoFreshMerge`               | Fail   | `P1MergedFingerprintMatches`      |                 7,391 / 868 |     8 |
+| `SealIntegrationFreshMergePolicy`           | Pass   | —                                 |                 5,494 / 655 |     8 |
+| `SealIntegrationNoFreshMergePolicy`         | Fail   | `P1MergedSignerAuthorized`        |                 5,084 / 559 |     8 |
+| `SealIntegrationPolicyChangePreservesSeal`  | Pass   | —                                 |                     95 / 25 |     5 |
+| `SealIntegrationNoPolicySealGuard`          | Fail   | `P1MergedSignerAuthorized`        |                     65 / 21 |     5 |
+| `SealIntegrationRequiredCheck`              | Pass   | —                                 |                 7,732 / 908 |     4 |
+| `SealIntegrationNoRequiredCheck`            | Fail   | `P1MergedSignerAuthorized`        |                    357 / 48 |     3 |
+| `SealIntegrationRequiredCheckFingerprint`   | Pass   | —                                 |                    478 / 76 |     4 |
+| `SealIntegrationNoRequiredCheckFingerprint` | Fail   | `P1MergedFingerprintMatches`      |                     48 / 15 |     3 |
+| `SealIntegrationGatedCommit`                | Pass   | —                                 |                 2,971 / 540 |     4 |
+| `SealIntegrationNoFailOnInvalid`            | Fail   | `P2ChangedGatedContentFails`      |                     53 / 19 |     3 |
+| `SealIntegrationUntrustedVerifier`          | Fail   | `P2ChangedGatedContentFails`      |                     53 / 19 |     3 |
+| `SealIntegrationTrustedPolicy`              | Pass   | —                                 |                 1,817 / 342 |     6 |
+| `SealIntegrationNoTrustedBase`              | Fail   | `P3PassingSignerComesFromBase`    |                    351 / 80 |     5 |
+| `SealIntegrationNoTrustedBasePaths`         | Fail   | `P3PassingPathsComeFromBase`      |                   852 / 199 |     6 |
+| `SealIntegrationTrustedRootPolicy`          | Pass   | —                                 |                   589 / 111 |     6 |
+| `SealIntegrationNoTrustedRootPolicy`        | Fail   | `P3MergedPolicyWasRootAuthorized` |                    377 / 85 |     6 |
+| `SealIntegrationRootAnchoredPolicy`         | Pass   | —                                 |                 2,569 / 266 |     7 |
+| `SealIntegrationNoRootGate`                 | Fail   | `P3MergedPolicyWasRootAuthorized` |                    213 / 39 |     4 |
+| `SealIntegrationNoRootGateBootstrap`        | Fail   | `P3NoBootstrappedSignerPass`      |                 2,057 / 268 |     7 |
+| `SealIntegrationRemovedSigner`              | Pass   | —                                 |               6,234 / 1,052 |     4 |
+| `SealIntegrationRemovedSignerNonBlocking`   | Fail   | `P3RemovedSignerRejected`         |                   864 / 195 |     4 |
 
 ### Counterexamples TLC discovered
 
